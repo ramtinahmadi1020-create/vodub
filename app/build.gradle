@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.vodub.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.vodub.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.6.1'
+    implementation 'androidx.media3:media3-ui:1.6.1'
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation files('libs/sherpa.aar')
+    testImplementation 'junit:junit:4.13.2'
+}

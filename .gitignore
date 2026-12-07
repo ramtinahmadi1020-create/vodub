@@ -1,0 +1,7 @@
+.cache/
+.gradle/
+**/build/
+local.properties
+app/libs/*.aar
+*.apk
+*.jks
