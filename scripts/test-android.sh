@@ -25,9 +25,12 @@ accel=off
 ls -l /dev/kvm || true
 if [[ -e /dev/kvm ]] && sudo chmod a+rw /dev/kvm; then accel=on; fi
 adb start-server
-"$sdk/emulator/emulator" -avd vodub_smoke -accel "$accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/vodub-emulator.log 2>&1 &
+port=5554
+if [[ "${2:-phone}" == tv ]]; then port=5556; fi
+export ANDROID_SERIAL="emulator-$port"
+"$sdk/emulator/emulator" -port "$port" -avd vodub_smoke -accel "$accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/vodub-emulator.log 2>&1 &
 emulator_pid=$!
-trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+trap 'kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" 2>/dev/null || true' EXIT
 for i in {1..100}; do
   if adb shell true >/dev/null 2>&1; then break; fi
   if ! kill -0 "$emulator_pid" 2>/dev/null; then cat /tmp/vodub-emulator.log; exit 77; fi
@@ -40,9 +43,11 @@ for i in {1..90}; do
   sleep 3
 done
 [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]] || exit 77
-adb shell input keyevent 82
-adb shell svc wifi disable
-adb shell svc data disable
+echo "Booted ${2:-phone} Android image profile: $image"
+adb shell input keyevent 82 || true
+adb shell svc wifi disable || true
+# Wi-Fi can be disabled on TV; the cellular service may not exist.
+adb shell svc data disable || true
 if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log 2>&1; then
   adb logcat -d -s AndroidRuntime VoDubSpeech | grep -E 'FATAL|VoDubSpeech|Caused by' | tail -12 || true
   grep -E -A 2 'FAILED|AssertionError|error:|TestRunner|No tests' /tmp/vodub-instrumentation.log | tail -35 || true
