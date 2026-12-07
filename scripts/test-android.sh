@@ -4,7 +4,7 @@ sdk=${ANDROID_HOME:?Android SDK is required}
 target=android-30
 image='system-images;android-30;google_apis;x86_64'
 if [[ "${2:-phone}" == tv ]]; then
-  image=$(sdkmanager --list | awk -F ' *\| *' '/system-images;android-[0-9]+;(google-tv|android-tv);x86_64[[:space:]]*\|/ {gsub(/^ +| +$/, "", $1); print $1}' | sort -Vu | tail -1)
+  image=$(sdkmanager --list | awk -F ' *[|] *' '$1 ~ /system-images;android-[0-9]+;(google-tv|android-tv);x86_64[[:space:]]*$/ {gsub(/^ +| +$/, "", $1); print $1}' | sort -Vu | tail -1)
   if [[ -z "$image" ]]; then echo 'No x86_64 Android TV image advertised by sdkmanager.'; exit 77; fi
   target=$(cut -d';' -f2 <<< "$image")
 fi

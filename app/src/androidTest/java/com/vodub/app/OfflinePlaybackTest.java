@@ -46,19 +46,50 @@ public class OfflinePlaybackTest {
         assertTrue("Bundled model synthesized audio and AudioTrack started", played);
         assertTrue("Integrity-checked model is installed in private storage", Models.ready(context));
     }
-    @Test public void opensLocalMovieAndHandlesKeyboardOrRemote() throws Exception {
+    @Test public void opensLocalMovieWithKeyboardAndMouse() throws Exception {
+        runPlaybackInputTest(false);
+    }
+
+    @Test public void tvLayoutNavigatesWithRemoteKeys() throws Exception {
+        runPlaybackInputTest(true);
+    }
+
+    private void runPlaybackInputTest(boolean tv) throws Exception {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         UiDevice device = UiDevice.getInstance(instrumentation);
         context.getSharedPreferences("vodub", Context.MODE_PRIVATE).edit().putString("language", "en").commit();
-        boolean tv = context.getPackageManager().hasSystemFeature("android.software.leanback");
+        context.startActivity(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        assertNotNull(device.wait(Until.findObject(By.desc("Settings")), 15000));
+        // Exercise both layouts even when the CI device is a phone image. The actual TV
+        // image, when available, enters TV mode automatically instead of using this test seam.
+        instrumentation.runOnMainSync(() -> {
+            java.util.Collection<android.app.Activity> resumed = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+                .getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+            for (android.app.Activity activity : resumed) {
+                if (!(activity instanceof MainActivity)) continue;
+                try {
+                    java.lang.reflect.Field mode = MainActivity.class.getDeclaredField("tvMode");
+                    mode.setAccessible(true);
+                    if (mode.getBoolean(activity) != tv) {
+                        mode.setBoolean(activity, tv);
+                        java.lang.reflect.Method home = MainActivity.class.getDeclaredMethod("showLibrary");
+                        home.setAccessible(true);
+                        home.invoke(activity);
+                    }
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            }
+        });
         if (tv) {
-            device.pressHome();
-            context.startActivity(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             assertNotNull(device.wait(Until.findObject(By.text("Browse TV videos")), 15000));
             device.pressDPadUp();
             device.pressDPadCenter();
             assertNotNull("Remote opens TV settings", device.wait(Until.findObject(By.text("Language")), 5000));
+        } else {
+            UiObject2 settings = device.findObject(By.desc("Settings"));
+            android.graphics.Point center = settings.getVisibleCenter();
+            device.executeShellCommand("input mouse tap " + center.x + " " + center.y);
+            assertNotNull("Mouse opens phone settings", device.wait(Until.findObject(By.text("Language")), 5000));
         }
         java.io.File fixture = new java.io.File(context.getCacheDir(), "multilingual.mkv");
         try (java.io.InputStream in = instrumentation.getContext().getAssets().open("multilingual.mkv");
