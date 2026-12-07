@@ -1,6 +1,10 @@
 # VoDub
 
-Android video player with an English dark interface and optional offline Persian subtitle narration. Open a local file or give the app permission to list local videos. Tap the fullscreen video to show or hide the controls; rotation does not recreate the player.
+Android video player with an English dark interface and optional offline Persian subtitle narration. Use Open video file to select a video through the system file picker. VoDub does not request access to the device video library. Tap the fullscreen video to show or hide the controls; rotation does not recreate the player.
+
+## Settings
+
+Default narration speed: 140%; narration volume: 115%; movie volume: 70%; movie volume during narration: 35%. User adjustments are saved locally and take precedence over defaults.
 
 ## Persian voice
 
@@ -18,4 +22,4 @@ Android 8+ is required for installation. Build dependencies: JDK 17, Gradle 8.9,
 bash scripts/build-apk.sh
 ```
 
-GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads the APK. The local build script names it `vodubv1.0.2.apk`. The current build uses the new Android package ID `com.vodub.player` so it can be installed alongside the old `com.vodub.app` build without a signing conflict. The old app data does not migrate automatically. Extract the APK from the GitHub artifact ZIP before installing. Debug signing keys can differ between independent builds of the same package.
+GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads the APK. The local build script names it `vodubv1.0.3.apk`. The current build uses the new Android package ID `com.vodub.player` so it can be installed alongside the old `com.vodub.app` build without a signing conflict. The old app data does not migrate automatically. Extract the APK from the GitHub artifact ZIP before installing. Debug signing keys can differ between independent builds of the same package.

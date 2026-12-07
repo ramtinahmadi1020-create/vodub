@@ -1,16 +1,14 @@
 package com.vodub.app;
 
-import android.Manifest;
 import android.app.*;
 import android.content.*;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
-import android.provider.*;
+import android.provider.OpenableColumns;
 import android.view.*;
 import android.widget.*;
 import androidx.media3.common.*;
@@ -25,7 +23,11 @@ import java.util.concurrent.*;
 
 @UnstableApi
 public final class MainActivity extends Activity implements Speech.Host {
-    private static final int VIDEO=10,SUBTITLE=11,PERMISSION=12,EXPORT=13;
+    private static final int VIDEO=10,SUBTITLE=11,EXPORT=13;
+    private static final float DEFAULT_NARRATION_SPEED = 1.40f;
+    private static final float DEFAULT_NARRATION_VOLUME = 1.15f;
+    private static final float DEFAULT_MOVIE_VOLUME = 0.70f;
+    private static final float DEFAULT_DUCK_VOLUME = 0.35f;
     private static final int BG=0xff101114, CARD=0xff1e2025, FG=0xfff4f4f5, MUTED=0xffb2b4bf;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService files=Executors.newSingleThreadExecutor();
@@ -68,35 +70,18 @@ public final class MainActivity extends Activity implements Speech.Host {
         add(root,top);
     }
     private LinearLayout scroll(){ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=column();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));return content;}
-    private boolean canRead(){return checkSelfPermission(permissionName())==PackageManager.PERMISSION_GRANTED;}
-    private String permissionName(){return Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_VIDEO:Manifest.permission.READ_EXTERNAL_STORAGE;}
-    private void showLibrary(){
-        releasePlayer();startScreen("library","VoDub / Library");
-        TextView intro=text("Local videos · Persian subtitles · Offline narration",14,MUTED);add(root,intro);
-        add(root,button("Open video file",()->pick(VIDEO,"video/*")));
-        if(!canRead())add(root,button("Allow video library access",()->requestPermissions(new String[]{permissionName()},PERMISSION)));
-        LinearLayout list=scroll(); if(!canRead()){add(list,text("Allow video access to see your library. You can also open a file directly.",15,MUTED));return;}
-        int ticket=generation;add(list,text("Loading your library…",15,MUTED));
-        files.execute(()->{
-            ArrayList<Uri> uris=new ArrayList<>();ArrayList<String> names=new ArrayList<>();
-            Uri base=MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-            try(Cursor c=getContentResolver().query(base,new String[]{"_id","_display_name"},null,null,"date_added DESC")){
-                if(c!=null)while(c.moveToNext()){uris.add(ContentUris.withAppendedId(base,c.getLong(0)));names.add(c.getString(1));}
-            }catch(RuntimeException ignored){}
-            ui.post(()->{if(destroyed||ticket!=generation)return;list.removeAllViews();if(uris.isEmpty())add(list,text("No videos found.",15,MUTED));
-                for(int i=0;i<uris.size();i++){
-                    Uri uri=uris.get(i);String title=names.get(i)==null?"Video":names.get(i);
-                    Button row=button("▶  "+title,()->open(uri,title,0));row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);add(list,row);
-                }
-            });
-        });
+    private void showLibrary() {
+        releasePlayer();
+        startScreen("library", "VoDub");
+        add(root, text("Local videos · Persian subtitles · Offline narration", 14, MUTED));
+        add(root, button("Open video file", () -> pick(VIDEO, "video/*")));
     }
+
     private void pick(int request,String mime){
         Intent it=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE);
         it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try{startActivityForResult(it,request);}catch(ActivityNotFoundException e){error("The system file picker is unavailable.");}
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==PERMISSION&&screen.equals("library"))showLibrary();}
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==EXPORT){
@@ -257,10 +242,10 @@ public final class MainActivity extends Activity implements Speech.Host {
         }
         if(cues.presentationTimeUs==lastCueTime&&words.equals(lastCue))return;
         lastCueTime=cues.presentationTimeUs;lastCue=words;
-        speech.narrate(words, prefs.getFloat("speed",0.92f), prefs.getFloat("narrationGainV2", NarrationGain.DEFAULT));
+        speech.narrate(words, prefs.getFloat("speed", DEFAULT_NARRATION_SPEED), prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME));
     }
     @Override public void duck(boolean on) {
-        if (player != null) player.setVolume((on ? prefs.getFloat("duck",0.45f) : 1f) * prefs.getFloat("movieVolume",1f));
+        if (player != null) player.setVolume((on ? prefs.getFloat("duck", DEFAULT_DUCK_VOLUME) : 1f) * prefs.getFloat("movieVolume", DEFAULT_MOVIE_VOLUME));
         if (modelStatus != null && screen.equals("settings")) {
             modelStatus.setText(on ? "Playing sample…" : "Installed and ready offline");
         }
@@ -272,11 +257,29 @@ public final class MainActivity extends Activity implements Speech.Host {
         cues=CueGroup.EMPTY_TIME_ZERO;lastCueTime=Long.MIN_VALUE;lastCue="";subtitleButton=null;
     }
     private void toggle(LinearLayout list,String title,String key,boolean def){Switch s=new Switch(this);s.setText(title);s.setTextColor(FG);s.setChecked(prefs.getBoolean(key,def));s.setPadding(0,d(10),0,d(10));s.setOnCheckedChangeListener((b,v)->prefs.edit().putBoolean(key,v).apply());add(list,s);}
-    private void slider(LinearLayout list,String title,String key,float min,float max,float def){
-        TextView label=text(title+"  "+Math.round(prefs.getFloat(key,def)*100)+"%",15,FG);add(list,label);
-        SeekBar bar=new SeekBar(this);bar.setMax(100);bar.setProgress(Math.round((prefs.getFloat(key,def)-min)*100/(max-min)));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}public void onProgressChanged(SeekBar b,int n,boolean user){float value=min+(max-min)*n/100f;label.setText(title+"  "+Math.round(value*100)+"%");if(user)prefs.edit().putFloat(key,value).apply();}});add(list,bar);
+    private void slider(LinearLayout list, String title, String key, float min, float max, float defaultValue) {
+        int minimum = Math.round(min * 100);
+        int maximum = Math.round(max * 100);
+        int saved = Math.round(prefs.getFloat(key, defaultValue) * 100);
+        int current = Math.max(minimum, Math.min(maximum, saved));
+        TextView label = text(title + "  " + current + "%", 15, FG);
+        add(list, label);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(maximum - minimum);
+        bar.setProgress(current - minimum);
+        bar.setContentDescription(title);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int percent = minimum + progress;
+                label.setText(title + "  " + percent + "%");
+                if (fromUser) prefs.edit().putFloat(key, percent / 100f).apply();
+            }
+        });
+        add(list, bar);
     }
+
     private void showSettings() {
         if (player != null) {
             settingsMovie = movie;
@@ -288,10 +291,10 @@ public final class MainActivity extends Activity implements Speech.Host {
         LinearLayout content = scroll();
         toggle(content, "Show subtitle text", "display", true);
         toggle(content, "Read Persian subtitles aloud", "speech", true);
-        slider(content, "Narration speed", "speed", 0.65f, 1.5f, 0.92f);
-        slider(content, "Narration volume", "narrationGainV2", 0, NarrationGain.MAX, NarrationGain.DEFAULT);
-        slider(content, "Movie volume", "movieVolume", 0, 1, 1);
-        slider(content, "Movie volume during narration", "duck", 0, 1, 0.45f);
+        slider(content, "Narration speed", "speed", 0.65f, 1.5f, DEFAULT_NARRATION_SPEED);
+        slider(content, "Narration volume", "narrationGainV2", 0, NarrationGain.MAX, DEFAULT_NARRATION_VOLUME);
+        slider(content, "Movie volume", "movieVolume", 0, 1, DEFAULT_MOVIE_VOLUME);
+        slider(content, "Movie volume during narration", "duck", 0, 1, DEFAULT_DUCK_VOLUME);
         add(content, text("Offline Persian voice", 21, FG));
         add(content, text("One-time download. Playback and narration run locally after installation.", 14, MUTED));
         boolean ready = Models.ready(this);
@@ -308,7 +311,7 @@ public final class MainActivity extends Activity implements Speech.Host {
             add(content, button("Play voice sample", () -> {
                 modelStatus.setText("Generating sample…");
                 speech.preview(SubtitleFiles.speech("سلام! حالت چطوره؟ امروز هوا خیلی خوبه… بریم قدم بزنیم؟"),
-                    prefs.getFloat("speed", 0.92f), Math.max(0.4f, prefs.getFloat("narrationGainV2", NarrationGain.DEFAULT)));
+                    prefs.getFloat("speed", DEFAULT_NARRATION_SPEED), Math.max(0.4f, prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME)));
             }));
             add(content, button("Remove voice", () -> new AlertDialog.Builder(this)
                 .setTitle("Remove installed voice?")
@@ -319,6 +322,11 @@ public final class MainActivity extends Activity implements Speech.Host {
                     showSettings();
                 }).show()));
         }
+        View spacing = new View(this);
+        content.addView(spacing, new LinearLayout.LayoutParams(-1, d(16), 1));
+        TextView credit = text("Developer: Ramtin Ahmadi", 13, MUTED);
+        credit.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        add(content, credit);
     }
 
     private void downloadVoice() {
