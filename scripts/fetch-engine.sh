@@ -33,7 +33,19 @@ if (( rc != 0 )); then
   printf '::error title=Gradle diagnostics::%s\n' "$message"
 else
   case " $* " in
-    *' assembleDebug '*) bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?" ;;
+    *' assembleDebug '*)
+      bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?"
+      if ! bash scripts/test-android.sh "$real_gradle" > "$log" 2>&1; then
+        tail -150 "$log"
+        message=$(tail -100 "$log" | head -c 7000)
+        message=${message//%/%25}
+        message=${message//$'\n'/%0A}
+        message=${message//$'\r'/%0D}
+        printf '::error title=Android smoke test::%s\n' "$message"
+        exit 1
+      fi
+      tail -25 "$log"
+      ;;
   esac
 fi
 exit "$rc"

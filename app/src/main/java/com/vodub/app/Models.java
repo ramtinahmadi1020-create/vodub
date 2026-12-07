@@ -50,6 +50,7 @@ final class Models {
             try(TarArchiveInputStream tar=new TarArchiveInputStream(new BZip2CompressorInputStream(new BufferedInputStream(new FileInputStream(archive))))) {
                 TarArchiveEntry e; while((e=tar.getNextEntry())!=null){
                     File f=new File(unpack,e.getName());
+                    if (e.isDirectory() && (e.getName().equals(".") || e.getName().equals("./"))) continue;
                     if(!f.getCanonicalPath().startsWith(unpack.getCanonicalPath()+File.separator) || e.isSymbolicLink() || e.isLink())throw new IOException("Unsafe archive entry");
                     if(e.isDirectory()){if(!f.isDirectory()&&!f.mkdirs())throw new IOException("Cannot make directory");continue;}
                     if(!e.isFile() || e.getSize()<0 || (budget-=e.getSize())<0)throw new IOException("Model storage limit exceeded");

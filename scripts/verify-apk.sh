@@ -7,7 +7,7 @@ tools=$sdk/build-tools/35.0.0
 unzip -tq "$apk"
 "$tools/apksigner" verify --verbose --min-sdk-version 26 "$apk"
 manifest=$("$tools/aapt" dump badging "$apk")
-grep -Fq "package: name='com.vodub.player.standalone' versionCode='7' versionName='1.0.4'" <<< "$manifest"
+grep -Fq "package: name='com.vodub.player.standalone' versionCode='8' versionName='1.0.5'" <<< "$manifest"
 grep -Fq "sdkVersion:'26'" <<< "$manifest"
 grep -Fq "launchable-activity: name='com.vodub.app.MainActivity'" <<< "$manifest"
 archive=$(unzip -Z1 "$apk")

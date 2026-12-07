@@ -288,7 +288,15 @@ public final class MainActivity extends Activity implements Speech.Host {
         releasePlayer();
         startScreen("settings", "Settings");
         LinearLayout content = scroll();
-        add(content, button(tr("Language") + " · " + (persian() ? "فارسی" : "English"), this::chooseLanguage));
+        add(content, text("Language", 16, FG));
+        LinearLayout languages = new LinearLayout(this);
+        Button english = button("English", () -> setLanguage("en"));
+        Button farsi = button("فارسی", () -> setLanguage("fa"));
+        english.setEnabled(persian());
+        farsi.setEnabled(!persian());
+        languages.addView(english, new LinearLayout.LayoutParams(0, -2, 1));
+        languages.addView(farsi, new LinearLayout.LayoutParams(0, -2, 1));
+        add(content, languages);
         toggle(content, "Show subtitle text", "display", true);
         toggle(content, "Read Persian subtitles aloud", "speech", true);
         slider(content, "Narration speed", "speed", 0.65f, 1.5f, DEFAULT_NARRATION_SPEED);
@@ -320,19 +328,12 @@ public final class MainActivity extends Activity implements Speech.Host {
         Locale locale = Locale.forLanguageTag(persian() ? "fa" : "en");
         android.content.res.Configuration config = new android.content.res.Configuration(getResources().getConfiguration());
         config.setLocale(locale);
-        return createConfigurationContext(config);
+        return new ContextThemeWrapper(createConfigurationContext(config), android.R.style.Theme_Material_NoActionBar);
     }
 
-    private void chooseLanguage() {
-        new AlertDialog.Builder(localizedContext())
-            .setTitle(tr("Language"))
-            .setSingleChoiceItems(new String[]{"English", "فارسی"}, persian() ? 1 : 0, (dialog, selected) -> {
-                prefs.edit().putString("language", selected == 1 ? "fa" : "en").apply();
-                dialog.dismiss();
-                showSettings();
-            })
-            .setNegativeButton(tr("Cancel"), null)
-            .show();
+    private void setLanguage(String language) {
+        prefs.edit().putString("language", language).apply();
+        showSettings();
     }
 
     private void setTheaterSystemBars(boolean active) {

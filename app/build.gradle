@@ -6,8 +6,9 @@ android {
         applicationId 'com.vodub.player.standalone'
         minSdk 26
         targetSdk 34
-        versionCode 7
-        versionName '1.0.4'
+        versionCode 8
+        versionName '1.0.5'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/voice-assets'))
     androidResources { noCompress += 'bz2' }
@@ -20,4 +21,7 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
     implementation files('libs/sherpa.aar')
     testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
 }

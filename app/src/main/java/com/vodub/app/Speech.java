@@ -27,6 +27,7 @@ final class Speech {
     private final Handler main;
     private final Host host;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private boolean warmed;
     private OfflineTts engine; // Only the worker may access the native handle.
     private AudioTrack audio;
     private Future<?> job;
@@ -63,7 +64,8 @@ final class Speech {
     }
 
     void warm() {
-        if (closed) return;
+        if (closed || warmed) return;
+        warmed = true;
         worker.execute(() -> {
             try { load(); }
             catch (RuntimeException | LinkageError e) { Log.w("VoDubSpeech", "Model warm-up failed", e); }
