@@ -7,7 +7,7 @@ tools=$sdk/build-tools/35.0.0
 unzip -tq "$apk"
 "$tools/apksigner" verify --verbose --min-sdk-version 26 "$apk"
 manifest=$("$tools/aapt" dump badging "$apk")
-grep -Fq "package: name='com.vodub.player.standalone' versionCode='11' versionName='1.1.6'" <<< "$manifest"
+grep -Fq "package: name='com.vodub.player.v116' versionCode='12' versionName='1.1.6'" <<< "$manifest"
 grep -Fq "sdkVersion:'26'" <<< "$manifest"
 grep -Fq "launchable-activity: name='com.vodub.app.MainActivity'" <<< "$manifest"
 grep -Fq "leanback-launchable-activity: name='com.vodub.app.MainActivity'" <<< "$manifest"

@@ -22,7 +22,7 @@ Android 8+ is required for installation. Build dependencies: JDK 17, Gradle 8.9,
 bash scripts/build-apk.sh
 ```
 
-GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads the APK. The local build script names it `vodubv1.1.6.apk`. The standalone installer uses package ID `com.vodub.player.standalone`, so it does not overwrite or conflict with earlier debug installers. Previous app data is not migrated or deleted. Extract the APK from the GitHub artifact ZIP before installing. A future in-place update requires using the same package ID and a persistent signing key.
+GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads the APK. The local build script names it `vodubv1.1.6.apk`. The standalone installer uses package ID `com.vodub.player.v116`, so it does not overwrite or conflict with earlier debug installers. Previous app data is not migrated or deleted. Extract the APK from the GitHub artifact ZIP before installing. A future in-place update requires using the same package ID and a persistent signing key.
 
 ## Android TV and external controls
 

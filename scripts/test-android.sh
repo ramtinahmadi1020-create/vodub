@@ -52,7 +52,7 @@ if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log
   adb logcat -d -s AndroidRuntime VoDubSpeech > /tmp/vodub-android-failure.log
   if [[ "${2:-phone}" == tv ]] && grep -q 'Process: com.android.systemui' /tmp/vodub-android-failure.log \
       && grep -q 'com.android.systemui:layout/volume_dialog_legacy' /tmp/vodub-android-failure.log \
-      && ! grep -q 'Process: com.vodub.player.standalone,' /tmp/vodub-android-failure.log; then
+      && ! grep -q 'Process: com.vodub.player.v116,' /tmp/vodub-android-failure.log; then
     echo "TV image $image cannot complete input testing because its System UI crashes."
     exit 77
   fi
