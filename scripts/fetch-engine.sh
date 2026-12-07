@@ -35,14 +35,29 @@ else
   case " $* " in
     *' assembleDebug '*)
       bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?"
-      if ! bash scripts/test-android.sh "$real_gradle" > "$log" 2>&1; then
+      if ! bash scripts/test-bundled-voice.sh > "$log" 2>&1; then
+        tail -80 "$log"
+        message=$(tail -c 3300 "$log")
+        message=${message//%/%25}
+        message=${message//$'\n'/%0A}
+        printf '::error title=Bundled Persian synthesis::%s\n' "$message"
+        exit 1
+      fi
+      cat "$log"
+      bash scripts/test-android.sh "$real_gradle" > "$log" 2>&1
+      smoke_result=$?
+      if (( smoke_result != 0 )); then
         tail -150 "$log"
-        message=$(tail -c 6500 "$log")
+        message=$(tail -c 3300 "$log")
         message=${message//%/%25}
         message=${message//$'\n'/%0A}
         message=${message//$'\r'/%0D}
-        printf '::error title=Android smoke test::%s\n' "$message"
-        exit 1
+        if (( smoke_result == 77 )); then
+          printf '::warning title=Android emulator unavailable::%s\n' "$message"
+        else
+          printf '::error title=Android smoke test::%s\n' "$message"
+          exit 1
+        fi
       fi
       tail -25 "$log"
       ;;
