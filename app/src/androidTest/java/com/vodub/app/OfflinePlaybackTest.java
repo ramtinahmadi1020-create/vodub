@@ -119,5 +119,21 @@ public class OfflinePlaybackTest {
         device.executeShellCommand("input keyevent 38 40 38 40 38 40 38 40 38 40 38 40");
         SystemClock.sleep(500);
         assertNotNull("Player remains responsive after repeated seek input", device.findObject(By.desc("Video options")));
+        instrumentation.runOnMainSync(() -> {
+            for (android.app.Activity activity : androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+                    .getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)) {
+                if (!(activity instanceof MainActivity)) continue;
+                try {
+                    java.lang.reflect.Field field = MainActivity.class.getDeclaredField("player");
+                    field.setAccessible(true);
+                    androidx.media3.common.Player active = (androidx.media3.common.Player) field.get(activity);
+                    assertNotNull("Media pipeline remains attached after seeking", active);
+                    assertNull("No playback error reported after seek burst", active.getPlayerError());
+                    assertTrue("Player did not return to idle", active.getPlaybackState() != androidx.media3.common.Player.STATE_IDLE);
+                    return;
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            }
+            fail("Player activity was not resumed after seek burst");
+        });
     }
 }
