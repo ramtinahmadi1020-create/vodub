@@ -21,6 +21,8 @@ import androidx.media3.common.text.*;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.ui.PlayerView;
 import java.io.*;
 import java.util.*;
@@ -55,6 +57,14 @@ public final class MainActivity extends Activity implements Speech.Host {
     private boolean tvMode;
     private Button playerPlayButton;
     private int generation;
+    private final SeekBurst seeks = new SeekBurst();
+    private final Runnable commitSeek = this::applyQueuedSeek;
+    private final Runnable healthTick = this::checkPlaybackHealth;
+    private long lastPositionMs, lastProgressAt, recoveryPosition;
+    private volatile long lastVideoFrameAt;
+    private int recoveryCount;
+    private boolean foreground;
+    private boolean lastFailureReported;
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -216,7 +226,15 @@ public final class MainActivity extends Activity implements Speech.Host {
     private boolean readSubs(){return prefs.getBoolean("speech",true);}
     private void applySubs(){if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().setVisibility(showSubs()?View.VISIBLE:View.INVISIBLE);if(subtitleButton!=null)subtitleButton.setText(tr(showSubs()?"Hide subs":"Show subs"));}
     private void open(Uri uri,String title,long position){
+        open(uri, title, position, 0, true);
+    }
+
+    private void open(Uri uri, String title, long position, int attempt, boolean autoplay) {
         releasePlayer();
+        recoveryCount = attempt;
+        lastFailureReported = false;
+        recoveryPosition = position;
+        resetHealthClock(position);
         movie = uri;
         movieTitle = title;
         screen = "player";
@@ -277,8 +295,29 @@ public final class MainActivity extends Activity implements Speech.Host {
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) overlay::setVisibility);
         overlay.setVisibility(View.GONE);
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        if (attempt > 0) {
+            renderers.setMediaCodecSelector((mime, secure, tunneling) -> {
+                List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> available = new ArrayList<>(
+                    MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling));
+                if (mime != null && mime.startsWith("video/")) {
+                    available.sort(Comparator.comparing(info -> !info.softwareOnly));
+                }
+                return available;
+            });
+        }
         player = new ExoPlayer.Builder(this, renderers).build();
-        playerView.setPlayer(player);
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+        player.setVideoFrameMetadataListener((presentationTimeUs, releaseTimeNs, format, mediaFormat) ->
+            lastVideoFrameAt = SystemClock.elapsedRealtime());
+        final ExoPlayer current = player;
+        playerView.setPlayer(new ForwardingPlayer(current) {
+            @Override public void seekBack() { seekRelative(-current.getSeekBackIncrement()); }
+            @Override public void seekForward() { seekRelative(current.getSeekForwardIncrement()); }
+            @Override public void seekTo(long positionMs) { queueSeek(positionMs, false); }
+            @Override public void seekTo(int mediaItemIndex, long positionMs) {
+                if (mediaItemIndex == current.getCurrentMediaItemIndex()) queueSeek(positionMs, false);
+            }
+        });
         applySubs();
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         player.setHandleAudioBecomingNoisy(true);
@@ -301,7 +340,10 @@ public final class MainActivity extends Activity implements Speech.Host {
             @Override public void onPlayWhenReadyChanged(boolean playing, int reason) {
                 if (!playing) { speech.stop(); lastCueTime=Long.MIN_VALUE; }
             }
-            public void onPositionDiscontinuity(Player.PositionInfo old,Player.PositionInfo next,int reason){speech.stop();lastCueTime=Long.MIN_VALUE;lastCue="";cues=CueGroup.EMPTY_TIME_ZERO;}
+            public void onPositionDiscontinuity(Player.PositionInfo old,Player.PositionInfo next,int reason){
+                resetHealthClock(next.positionMs);
+                speech.stop();lastCueTime=Long.MIN_VALUE;lastCue="";cues=CueGroup.EMPTY_TIME_ZERO;
+            }
             public void onTracksChanged(Tracks tracks){
                 if(player==null)return;Tracks.Group best=null;int index=-1,score=-1;
                 for(Tracks.Group g:tracks.getGroups())if(g.getType()==C.TRACK_TYPE_TEXT)for(int i=0;i<g.length;i++)if(g.isTrackSupported(i)){
@@ -313,13 +355,23 @@ public final class MainActivity extends Activity implements Speech.Host {
                 if(!best.isTrackSelected(index))player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(new TrackSelectionOverride(best.getMediaTrackGroup(),index)).build());
                 status.setText(tr(score==4 ? "Imported subtitles" : "Embedded subtitles"));
             }
-            public void onPlayerError(PlaybackException e){playerView.showController();status.setText(tr("This video could not play. Check its format, codecs, and file access."));speech.stop();}
+            public void onPlayerError(PlaybackException e) {
+                if (current != player) return;
+                boolean decoderError = e.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                    || e.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED;
+                if (decoderError && recoveryCount == 0) ui.post(() -> {
+                    if (current == player && foreground) recoverPlayback();
+                });
+                else reportPlaybackProblem();
+            }
         });
         speech.warm();
         duck(false);
         player.setMediaItem(item.build(),position);
         player.prepare();
-        player.play();
+        player.setPlayWhenReady(autoplay);
+        ui.removeCallbacks(healthTick);
+        if (foreground) ui.postDelayed(healthTick, 2_000);
         playerView.hideController();
         if (tvMode) playerView.requestFocus();
     }
@@ -329,10 +381,71 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (player.getPlayWhenReady()) player.pause(); else player.play();
     }
 
-    private void seekRelative(long offset) {
+    private void seekRelative(long offset) { queueSeek(offset, true); }
+
+    private void queueSeek(long value, boolean relative) {
         if (player == null || !player.isCurrentMediaItemSeekable()) return;
-        long end = player.getDuration() == C.TIME_UNSET ? Long.MAX_VALUE : player.getDuration();
-        player.seekTo(Math.max(0, Math.min(end, player.getCurrentPosition() + offset)));
+        long duration = player.getDuration() == C.TIME_UNSET ? Long.MAX_VALUE : player.getDuration();
+        if (relative) seeks.target(player.getCurrentPosition(), value, duration);
+        else seeks.absolute(value, duration);
+        ui.removeCallbacks(commitSeek);
+        ui.postDelayed(commitSeek, 180);
+    }
+
+    private void applyQueuedSeek() {
+        long target = seeks.consume();
+        if (player == null || target < 0) return;
+        recoveryPosition = target;
+        resetHealthClock(target);
+        player.seekTo(target);
+    }
+
+    private void resetHealthClock(long position) {
+        lastPositionMs = position;
+        lastProgressAt = SystemClock.elapsedRealtime();
+        lastVideoFrameAt = lastProgressAt;
+    }
+
+    private void checkPlaybackHealth() {
+        if (player == null || !foreground || lastFailureReported) return;
+        long now = SystemClock.elapsedRealtime();
+        long position = player.getCurrentPosition();
+        if (seeks.queued() || !player.getPlayWhenReady() || player.getPlaybackSuppressionReason() != 0
+                || player.getPlaybackState() == Player.STATE_ENDED) {
+            resetHealthClock(position);
+        } else {
+            if (position != lastPositionMs && player.isPlaying()) {
+                lastPositionMs = position;
+                recoveryPosition = position;
+                lastProgressAt = now;
+            }
+            Format video = player.getVideoFormat();
+            long duration = player.getDuration();
+            boolean nearEnd = duration != C.TIME_UNSET && duration - position < 1_500;
+            boolean frozenVideo = !nearEnd && player.isPlaying() && video != null && video.frameRate >= 1f
+                && now - lastVideoFrameAt > 20_000;
+            if (now - lastProgressAt > 16_000 || frozenVideo) {
+                if (recoveryCount == 0) recoverPlayback();
+                else reportPlaybackProblem();
+                return;
+            }
+        }
+        ui.postDelayed(healthTick, 2_000);
+    }
+
+    private void recoverPlayback() {
+        if (player == null || movie == null || lastFailureReported) return;
+        if (recoveryCount > 0) { reportPlaybackProblem(); return; }
+        open(movie, movieTitle, recoveryPosition, recoveryCount + 1, true);
+    }
+
+    private void reportPlaybackProblem() {
+        if (player == null || playerView == null) return;
+        lastFailureReported = true;
+        player.pause();
+        speech.stop();
+        playerView.showController();
+        status.setText(tr("Playback stalled or could not decode. Use Retry playback in the video menu."));
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
@@ -369,7 +482,12 @@ public final class MainActivity extends Activity implements Speech.Host {
             || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
     }
     private void movieMenu(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add(tr("Import subtitle file")).setOnMenuItemClickListener(i->{pendingMovie=movie;pendingTitle=movieTitle;pick(SUBTITLE,"*/*");return true;});
+        PopupMenu menu=new PopupMenu(this,anchor);
+        menu.getMenu().add(tr("Retry playback")).setOnMenuItemClickListener(i -> {
+            if (player != null) open(movie, movieTitle, lastFailureReported ? recoveryPosition : player.getCurrentPosition(), 1, true);
+            return true;
+        });
+        menu.getMenu().add(tr("Import subtitle file")).setOnMenuItemClickListener(i->{pendingMovie=movie;pendingTitle=movieTitle;pick(SUBTITLE,"*/*");return true;});
         if(prefs.contains("mime:"+key(movie)))menu.getMenu().add(tr("Use embedded subtitles")).setOnMenuItemClickListener(i->{prefs.edit().remove("mime:"+key(movie)).apply();new File(new File(getFilesDir(),"subtitles"),key(movie)).delete();open(movie,movieTitle,player.getCurrentPosition());return true;});
         menu.getMenu().add(tr("Export embedded subtitles as SRT")).setOnMenuItemClickListener(i->{exportSubtitle();return true;});
         menu.show();
@@ -411,6 +529,9 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
     @Override public void error(String message){if(!destroyed){if(modelStatus!=null)modelStatus.setText(tr(message));Toast.makeText(this,tr(message),Toast.LENGTH_SHORT).show();}}
     private void releasePlayer(){
+        ui.removeCallbacks(healthTick);
+        ui.removeCallbacks(commitSeek);
+        seeks.consume();
         speech.stop();if(playerView!=null){playerView.setPlayer(null);playerView=null;}
         if(player!=null){ExoPlayer old=player;player=null;old.release();}
         cues=CueGroup.EMPTY_TIME_ZERO;lastCueTime=Long.MIN_VALUE;lastCue="";subtitleButton=null;playerPlayButton=null;
@@ -516,7 +637,21 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (focused && screen.equals("player")) setTheaterSystemBars(true);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        foreground = true;
+        if (player != null) {
+            resetHealthClock(player.getCurrentPosition());
+            ui.removeCallbacks(healthTick);
+            ui.postDelayed(healthTick, 2_000);
+        }
+    }
+
     @Override protected void onStop() {
+        foreground = false;
+        ui.removeCallbacks(healthTick);
+        ui.removeCallbacks(commitSeek);
+        seeks.consume();
         if (player != null) player.pause();
         if (playerView != null) playerView.setKeepScreenOn(false);
         speech.stop();

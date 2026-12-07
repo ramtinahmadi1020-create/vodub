@@ -57,6 +57,8 @@ final class PersianUi {
             case "Play": return "پخش";
             case "Seek back 10 seconds": return "ده ثانیه عقب";
             case "Seek forward 10 seconds": return "ده ثانیه جلو";
+            case "Retry playback": return "تلاش دوباره برای پخش";
+            case "Playback stalled or could not decode. Use Retry playback in the video menu.": return "پخش متوقف شد. از منوی فیلم گزینهٔ تلاش دوباره برای پخش را بزنید.";
             default: return english;
         }
     }

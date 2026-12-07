@@ -116,5 +116,8 @@ public class OfflinePlaybackTest {
         assertNotNull("MKV was opened and an embedded text track was loaded", device.wait(Until.findObject(By.text("Embedded subtitles")), 10000));
         if (tv) assertNotNull("TV transport controls are present", device.wait(Until.findObject(By.desc("Seek forward 10 seconds")), 5000));
         assertTrue(device.pressKeyCode(android.view.KeyEvent.KEYCODE_SPACE));
+        device.executeShellCommand("input keyevent 38 40 38 40 38 40 38 40 38 40 38 40");
+        SystemClock.sleep(500);
+        assertNotNull("Player remains responsive after repeated seek input", device.findObject(By.desc("Video options")));
     }
 }

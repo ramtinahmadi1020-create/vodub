@@ -22,7 +22,7 @@ Android 8+ is required for installation. Build dependencies: JDK 17, Gradle 8.9,
 bash scripts/build-apk.sh
 ```
 
-GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads the APK. The local build script names it `vodubv1.1.5.apk`. The standalone installer uses package ID `com.vodub.player.standalone`, so it does not overwrite or conflict with earlier debug installers. Previous app data is not migrated or deleted. Extract the APK from the GitHub artifact ZIP before installing. A future in-place update requires using the same package ID and a persistent signing key.
+GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads the APK. The local build script names it `vodubv1.1.6.apk`. The standalone installer uses package ID `com.vodub.player.standalone`, so it does not overwrite or conflict with earlier debug installers. Previous app data is not migrated or deleted. Extract the APK from the GitHub artifact ZIP before installing. A future in-place update requires using the same package ID and a persistent signing key.
 
 ## Android TV and external controls
 
@@ -31,3 +31,5 @@ One APK supports phones and Android TV. The app detects TV mode, appears in the 
 On the TV remote, use the arrow keys and OK to show controls and move between them. Back hides the video controls and then exits the player. With a keyboard, use Tab or the arrows to move focus, Enter to select, Space or K to play/pause, J/L to seek ten seconds, and Menu to show or hide controls. Mouse clicks and the scroll wheel use Android's native pointer behavior.
 
 The GitHub artifact is debug-signed for sideloading, not a Google Play production release. Production publishing requires a persistent signing key, a release build, and device compatibility validation.
+
+Rapid seek input is combined into one bounded seek. If local playback stops progressing, VoDub attempts one restart at the last position, preferring a software decoder when available. Further failures surface a **Retry playback** option instead of looping. Codec and device limitations still apply.

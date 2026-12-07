@@ -10,5 +10,5 @@ if [[ -z "$sdk" || ! -x "$sdk/build-tools/35.0.0/apksigner" ]]; then
 fi
 apk=app/build/outputs/apk/debug/app-debug.apk
 bash scripts/verify-apk.sh "$apk"
-cp "$apk" vodubv1.1.5.apk
-printf '\nAPK: %s/vodubv1.1.5.apk\n' "$PWD"
+cp "$apk" vodubv1.1.6.apk
+printf '\nAPK: %s/vodubv1.1.6.apk\n' "$PWD"
