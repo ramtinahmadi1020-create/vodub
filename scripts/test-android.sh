@@ -4,7 +4,7 @@ sdk=${ANDROID_HOME:?Android SDK is required}
 target=android-30
 image='system-images;android-30;google_apis;x86_64'
 if [[ "${2:-phone}" == tv ]]; then
-  image=$(sdkmanager --list | awk -F ' *[|] *' '$1 ~ /system-images;android-[0-9]+;(google-tv|android-tv);x86_64[[:space:]]*$/ {gsub(/^ +| +$/, "", $1); print $1}' | sort -Vu | tail -1)
+  image=$(sdkmanager --list | awk -F ' *[|] *' '$1 ~ /system-images;android-[0-9]+;(google-tv|android-tv);x86_64[[:space:]]*$/ {gsub(/^ +| +$/, "", $1); print $1}' | sort -Vu | head -1)
   if [[ -z "$image" ]]; then echo 'No x86_64 Android TV image advertised by sdkmanager.'; exit 77; fi
   target=$(cut -d';' -f2 <<< "$image")
 fi
@@ -49,7 +49,14 @@ adb shell svc wifi disable || true
 # Wi-Fi can be disabled on TV; the cellular service may not exist.
 adb shell svc data disable || true
 if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log 2>&1; then
-  adb logcat -d -s AndroidRuntime VoDubSpeech | grep -E 'FATAL|VoDubSpeech|Caused by' | tail -12 || true
+  adb logcat -d -s AndroidRuntime VoDubSpeech > /tmp/vodub-android-failure.log
+  if [[ "${2:-phone}" == tv ]] && grep -q 'Process: com.android.systemui' /tmp/vodub-android-failure.log \
+      && grep -q 'com.android.systemui:layout/volume_dialog_legacy' /tmp/vodub-android-failure.log \
+      && ! grep -q 'Process: com.vodub.player.standalone,' /tmp/vodub-android-failure.log; then
+    echo "TV image $image cannot complete input testing because its System UI crashes."
+    exit 77
+  fi
+  grep -E 'FATAL|VoDubSpeech|Caused by' /tmp/vodub-android-failure.log | tail -12 || true
   grep -E -A 2 'FAILED|AssertionError|error:|TestRunner|No tests' /tmp/vodub-instrumentation.log | tail -35 || true
   exit 1
 fi
