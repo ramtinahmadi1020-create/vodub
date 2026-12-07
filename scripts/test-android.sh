@@ -7,7 +7,14 @@ if ! sdkmanager --install 'emulator' 'platform-tools' "$image" > /tmp/vodub-sdk.
   echo 'Android emulator SDK installation failed on the runner.'
   exit 77
 fi
-printf 'no\n' | avdmanager create avd --force -n vodub_smoke -k "$image" || exit 77
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+unset ANDROID_SDK_HOME || true
+mkdir -p "$ANDROID_AVD_HOME"
+avd_dir="$ANDROID_AVD_HOME/vodub_smoke.avd"
+printf 'no\n' | avdmanager create avd --force -n vodub_smoke -k "$image" -p "$avd_dir" || exit 77
+if [[ ! -f "$avd_dir/config.ini" ]]; then ls -la "$ANDROID_AVD_HOME"; exit 77; fi
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$avd_dir" > "$ANDROID_AVD_HOME/vodub_smoke.ini"
 accel=off
 ls -l /dev/kvm || true
 if [[ -e /dev/kvm ]] && sudo chmod a+rw /dev/kvm; then accel=on; fi
