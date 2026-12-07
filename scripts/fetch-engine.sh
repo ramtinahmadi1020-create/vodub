@@ -37,7 +37,7 @@ else
       bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?"
       if ! bash scripts/test-android.sh "$real_gradle" > "$log" 2>&1; then
         tail -150 "$log"
-        message=$(tail -100 "$log" | head -c 7000)
+        message=$(tail -c 6500 "$log")
         message=${message//%/%25}
         message=${message//$'\n'/%0A}
         message=${message//$'\r'/%0D}

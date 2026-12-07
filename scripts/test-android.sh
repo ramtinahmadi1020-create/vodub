@@ -2,14 +2,21 @@
 set -euo pipefail
 sdk=${ANDROID_HOME:?Android SDK is required}
 image='system-images;android-30;google_apis;x86_64'
-sdkmanager --install 'emulator' 'platform-tools' "$image"
+sdkmanager --install 'emulator' 'platform-tools' "$image" | tr '\r' '\n'
 printf 'no\n' | avdmanager create avd --force -n vodub_smoke -k "$image"
 accel=off
+ls -l /dev/kvm || true
 if [[ -e /dev/kvm ]] && sudo chmod a+rw /dev/kvm; then accel=on; fi
+adb start-server
 "$sdk/emulator/emulator" -avd vodub_smoke -accel "$accel" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/vodub-emulator.log 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-timeout 240 adb wait-for-device
+for i in {1..100}; do
+  if adb shell true >/dev/null 2>&1; then break; fi
+  if ! kill -0 "$emulator_pid" 2>/dev/null; then cat /tmp/vodub-emulator.log; exit 1; fi
+  sleep 2
+done
+if ! adb shell true >/dev/null 2>&1; then adb devices -l; tail -100 /tmp/vodub-emulator.log; exit 1; fi
 for i in {1..90}; do
   [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]] && break
   if ! kill -0 "$emulator_pid" 2>/dev/null; then cat /tmp/vodub-emulator.log; exit 1; fi
