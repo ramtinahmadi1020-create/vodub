@@ -43,7 +43,9 @@ done
 adb shell input keyevent 82
 adb shell svc wifi disable
 adb shell svc data disable
-"$1" --no-daemon connectedDebugAndroidTest || {
-  adb logcat -d -s AndroidRuntime VoDubSpeech libc | tail -120
+if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log 2>&1; then
+  adb logcat -d -s AndroidRuntime VoDubSpeech | grep -E 'FATAL|VoDubSpeech|Caused by' | tail -12 || true
+  grep -E -A 2 'FAILED|AssertionError|error:|TestRunner|No tests' /tmp/vodub-instrumentation.log | tail -35 || true
   exit 1
-}
+fi
+cat /tmp/vodub-instrumentation.log

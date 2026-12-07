@@ -82,7 +82,10 @@ public class OfflinePlaybackTest {
         });
         if (tv) {
             assertNotNull(device.wait(Until.findObject(By.text("Browse TV videos")), 15000));
-            device.pressDPadUp();
+            for (int i = 0; i < 4 && !device.hasObject(By.desc("Settings").focused(true)); i++) {
+                device.pressDPadUp();
+            }
+            assertNotNull("Remote can focus TV settings", device.findObject(By.desc("Settings").focused(true)));
             device.pressDPadCenter();
             assertNotNull("Remote opens TV settings", device.wait(Until.findObject(By.text("Language")), 5000));
         } else {
