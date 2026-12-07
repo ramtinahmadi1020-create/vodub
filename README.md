@@ -12,9 +12,7 @@
 اندروید ۸ یا جدیدتر برای نصب لازم است. برای ساخت، JDK 17، Gradle 8.9 و Android SDK 35 لازم است:
 
 ```sh
-bash scripts/fetch-engine.sh
-gradle testDebugUnitTest lintDebug assembleDebug
-cp app/build/outputs/apk/debug/app-debug.apk vodubv1.0.0.apk
+bash scripts/build-apk.sh
 ```
 
 الگوی گردش‌کار `ci/android.yml` را با دسترسی مدیریت Workflow به `.github/workflows/android.yml` کپی کنید. گردش‌کار **Android APK** نیز همین مراحل را اجرا می‌کند و در صورت موفقیت `vodubv1.0.0.apk` را به‌عنوان artifact امضاشده با کلید debug منتشر می‌کند. این کلید کلید انتشار عمومی نیست.
