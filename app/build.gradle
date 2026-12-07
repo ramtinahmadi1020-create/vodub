@@ -3,10 +3,10 @@ android {
     namespace 'com.vodub.app'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.vodub.player'
+        applicationId 'com.vodub.player.standalone'
         minSdk 26
         targetSdk 34
-        versionCode 5
+        versionCode 6
         versionName '1.0.3'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
