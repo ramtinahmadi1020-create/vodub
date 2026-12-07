@@ -46,4 +46,41 @@ public class OfflinePlaybackTest {
         assertTrue("Bundled model synthesized audio and AudioTrack started", played);
         assertTrue("Integrity-checked model is installed in private storage", Models.ready(context));
     }
+    @Test public void opensLocalMovieAndHandlesKeyboardOrRemote() throws Exception {
+        android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        UiDevice device = UiDevice.getInstance(instrumentation);
+        context.getSharedPreferences("vodub", Context.MODE_PRIVATE).edit().putString("language", "en").commit();
+        boolean tv = context.getPackageManager().hasSystemFeature("android.software.leanback");
+        if (tv) {
+            device.pressHome();
+            context.startActivity(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            assertNotNull(device.wait(Until.findObject(By.text("Browse TV videos")), 15000));
+            device.pressDPadUp();
+            device.pressDPadCenter();
+            assertNotNull("Remote opens TV settings", device.wait(Until.findObject(By.text("Language")), 5000));
+        }
+        java.io.File fixture = new java.io.File(context.getCacheDir(), "multilingual.mkv");
+        try (java.io.InputStream in = instrumentation.getContext().getAssets().open("multilingual.mkv");
+             java.io.OutputStream out = new java.io.FileOutputStream(fixture)) {
+            byte[] buffer = new byte[8192];
+            int bytes;
+            while ((bytes = in.read(buffer)) != -1) out.write(buffer, 0, bytes);
+        }
+        Intent open = new Intent(Intent.ACTION_VIEW, android.net.Uri.fromFile(fixture), context, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.os.StrictMode.VmPolicy previousPolicy = android.os.StrictMode.getVmPolicy();
+        try {
+            android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+            context.startActivity(open);
+        } finally { android.os.StrictMode.setVmPolicy(previousPolicy); }
+        for (int i = 0; i < 6 && !device.hasObject(By.desc("Video options")); i++) {
+            SystemClock.sleep(500);
+            device.pressKeyCode(tv ? android.view.KeyEvent.KEYCODE_DPAD_CENTER : android.view.KeyEvent.KEYCODE_MENU);
+        }
+        assertNotNull("Keyboard or remote reveals the player controls", device.wait(Until.findObject(By.desc("Video options")), 5000));
+        assertNotNull("MKV was opened and an embedded text track was loaded", device.wait(Until.findObject(By.text("Embedded subtitles")), 10000));
+        if (tv) assertNotNull("TV transport controls are present", device.findObject(By.text("+10 s")));
+        assertTrue(device.pressKeyCode(android.view.KeyEvent.KEYCODE_SPACE));
+    }
 }

@@ -7,9 +7,10 @@ tools=$sdk/build-tools/35.0.0
 unzip -tq "$apk"
 "$tools/apksigner" verify --verbose --min-sdk-version 26 "$apk"
 manifest=$("$tools/aapt" dump badging "$apk")
-grep -Fq "package: name='com.vodub.player.standalone' versionCode='8' versionName='1.0.5'" <<< "$manifest"
+grep -Fq "package: name='com.vodub.player.standalone' versionCode='9' versionName='1.0.6'" <<< "$manifest"
 grep -Fq "sdkVersion:'26'" <<< "$manifest"
 grep -Fq "launchable-activity: name='com.vodub.app.MainActivity'" <<< "$manifest"
+grep -Fq "leanback-launchable-activity: name='com.vodub.app.MainActivity'" <<< "$manifest"
 archive=$(unzip -Z1 "$apk")
 for abi in arm64-v8a armeabi-v7a x86_64; do
   for lib in libonnxruntime.so libsherpa-onnx-jni.so; do

@@ -1,14 +1,19 @@
 package com.vodub.app;
 
+import android.Manifest;
 import android.app.*;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.OpenableColumns;
+import android.provider.MediaStore;
 import android.view.*;
 import android.widget.*;
 import androidx.media3.common.*;
@@ -23,7 +28,7 @@ import java.util.concurrent.*;
 
 @UnstableApi
 public final class MainActivity extends Activity implements Speech.Host {
-    private static final int VIDEO=10,SUBTITLE=11,EXPORT=13;
+    private static final int VIDEO=10,SUBTITLE=11,EXPORT=13,TV_MEDIA=14;
     private static final float DEFAULT_NARRATION_SPEED = 1.40f;
     private static final float DEFAULT_NARRATION_VOLUME = 1.15f;
     private static final float DEFAULT_MOVIE_VOLUME = 0.70f;
@@ -47,25 +52,47 @@ public final class MainActivity extends Activity implements Speech.Host {
     private long lastCueTime=Long.MIN_VALUE;
     private String lastCue="";
     private boolean destroyed;
+    private boolean tvMode;
+    private Button playerPlayButton;
     private int generation;
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        prefs=getSharedPreferences("vodub",MODE_PRIVATE);speech=new Speech(this,ui,this);showLibrary();speech.warm();
+        prefs=getSharedPreferences("vodub",MODE_PRIVATE);
+        UiModeManager mode = getSystemService(UiModeManager.class);
+        tvMode = (mode != null && mode.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION)
+            || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        speech=new Speech(this,ui,this);
+        if (!openIntentVideo(getIntent())) showLibrary();
+        speech.warm();
     }
     private int d(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private TextView text(String value,int sp,int color){TextView t=new TextView(this);t.setText(tr(value));t.setTextSize(sp);t.setTextColor(color);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);return t;}
     private GradientDrawable panel(int color,int radius){GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(d(radius));bg.setStroke(d(1),0xff36383e);return bg;}
-    private Button button(String value,Runnable action){Button b=new Button(this);b.setText(tr(value));b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(13);b.setBackground(panel(CARD,12));b.setMinWidth(d(52));b.setMinimumHeight(d(46));b.setPadding(d(9),0,d(9),0);b.setOnClickListener(v->action.run());return b;}
+    private Button button(String value, Runnable action) {
+        Button b = new Button(this);
+        b.setText(tr(value)); b.setAllCaps(false); b.setTextColor(FG);
+        b.setTextSize(tvMode ? 19 : 13);
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused}, panel(0xff515d77, 12));
+        background.addState(new int[]{android.R.attr.state_hovered}, panel(0xff393f4d, 12));
+        background.addState(new int[]{}, panel(CARD, 12));
+        b.setBackground(background);
+        b.setMinWidth(d(52)); b.setMinimumHeight(d(tvMode ? 56 : 46));
+        b.setPadding(d(9), 0, d(9), 0);
+        b.setOnClickListener(v -> action.run());
+        b.setFocusable(true);
+        return b;
+    }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private void add(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=d(10);parent.addView(v,p);}
     private void startScreen(String name,String title){
-        setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(persian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(16),d(12),d(16),d(6));setContentView(root);
+        setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(persian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(tvMode ? 36 : 16),d(tvMode ? 24 : 12),d(tvMode ? 36 : 16),d(tvMode ? 24 : 6));setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);top.setGravity(Gravity.CENTER_VERTICAL);
-        if(!name.equals("library"))top.addView(button("Back",this::leaveSettings));
+        if(!name.equals("library"))top.addView(button("Back", name.equals("settings") ? this::leaveSettings : this::showLibrary));
         TextView heading=text(title,23,FG);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setGravity(Gravity.CENTER);
         top.addView(heading,new LinearLayout.LayoutParams(0,d(52),1));
-        if(name.equals("library")){Button settings=button("⚙",this::showSettings);settings.setContentDescription(tr("Settings"));top.addView(settings);}
+        if(name.equals("library")){Button settings=button(tvMode ? "Settings" : "⚙",this::showSettings);settings.setContentDescription(tr("Settings"));top.addView(settings);}
         add(root,top);
     }
     private LinearLayout scroll(){ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=column();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));return content;}
@@ -73,14 +100,79 @@ public final class MainActivity extends Activity implements Speech.Host {
         releasePlayer();
         startScreen("library", "VoDub");
         add(root, text("Local videos · Persian subtitles · Offline narration", 14, MUTED));
-        add(root, button("Open video file", () -> pick(VIDEO, "video/*")));
+        Button open = button("Open video file", () -> pick(VIDEO, "video/*"));
+        add(root, open);
+        if (tvMode) {
+            add(root, button("Browse TV videos", this::browseTvVideos));
+            add(root, text("Use the remote arrows and OK to select. Press Back to return.", 16, MUTED));
+            open.requestFocus();
+        }
     }
 
     private void pick(int request,String mime){
         Intent it=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE);
         it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        try{startActivityForResult(it,request);}catch(ActivityNotFoundException e){error("The system file picker is unavailable.");}
+        try { startActivityForResult(it, request); }
+        catch (ActivityNotFoundException unavailable) {
+            Intent fallback = new Intent(Intent.ACTION_GET_CONTENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE);
+            try { startActivityForResult(fallback, request); }
+            catch (ActivityNotFoundException e) {
+                if (tvMode && request == VIDEO) browseTvVideos();
+                else error("The system file picker is unavailable.");
+            }
+        }
     }
+    private boolean openIntentVideo(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return false;
+        Uri uri = intent.getData();
+        if (uri == null || !("content".equals(uri.getScheme()) || "file".equals(uri.getScheme()))) return false;
+        open(uri, name(uri), 0);
+        return true;
+    }
+
+    private void browseTvVideos() {
+        if (!tvMode) return;
+        String permission = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_VIDEO : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{permission}, TV_MEDIA);
+            return;
+        }
+        startScreen("tv-videos", "TV videos");
+        LinearLayout list = scroll();
+        add(list, text("Loading videos…", 16, MUTED));
+        final int ticket = generation;
+        files.execute(() -> {
+            ArrayList<Uri> entries = new ArrayList<>();
+            ArrayList<String> titles = new ArrayList<>();
+            Uri base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+            try (Cursor cursor = getContentResolver().query(base, new String[]{"_id", OpenableColumns.DISPLAY_NAME}, null, null, "date_added DESC")) {
+                if (cursor != null) while (entries.size() < 500 && cursor.moveToNext()) {
+                    entries.add(ContentUris.withAppendedId(base, cursor.getLong(0)));
+                    titles.add(cursor.getString(1));
+                }
+            } catch (RuntimeException e) { android.util.Log.w("VoDub", "TV media query failed", e); }
+            ui.post(() -> {
+                if (destroyed || generation != ticket) return;
+                list.removeAllViews();
+                if (entries.isEmpty()) add(list, text("No indexed videos found. Try opening the file from a TV file manager.", 16, MUTED));
+                for (int i = 0; i < entries.size(); i++) {
+                    Uri video = entries.get(i);
+                    String title = titles.get(i) == null ? tr("Video") : titles.get(i);
+                    Button entry = button(title, () -> open(video, title, 0));
+                    add(list, entry);
+                    if (i == 0) entry.requestFocus();
+                }
+            });
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != TV_MEDIA || !tvMode) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) browseTvVideos();
+        else error("TV video access was not granted. You can still open a file from a TV file manager.");
+    }
+
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==EXPORT){
@@ -138,7 +230,7 @@ public final class MainActivity extends Activity implements Speech.Host {
 
         LinearLayout overlay = column();
         overlay.setBackgroundColor(0xc0101114);
-        overlay.setPadding(d(8), d(4), d(8), d(4));
+        overlay.setPadding(d(tvMode ? 32 : 8), d(tvMode ? 18 : 4), d(tvMode ? 32 : 8), d(4));
         theater.addView(overlay, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
@@ -158,6 +250,15 @@ public final class MainActivity extends Activity implements Speech.Host {
         tools.addView(subtitleButton);
         tools.addView(button("Settings", this::showSettings));
         overlay.addView(tools);
+        if (tvMode) {
+            LinearLayout transport = new LinearLayout(this);
+            transport.addView(button("Back", this::showLibrary));
+            transport.addView(button("−10 s", () -> seekRelative(-10_000)));
+            playerPlayButton = button("Pause", this::toggleMovie);
+            transport.addView(playerPlayButton);
+            transport.addView(button("+10 s", () -> seekRelative(10_000)));
+            overlay.addView(transport);
+        }
         status = text("Preparing video and subtitles…", 12, MUTED);
         status.setMaxLines(2);
         overlay.addView(status);
@@ -178,6 +279,7 @@ public final class MainActivity extends Activity implements Speech.Host {
             public void onCues(CueGroup group){cues=group;syncSpeech();}
             @Override public void onEvents(Player source, Player.Events events) {
                 if (source != player || playerView == null) return;
+                if (playerPlayButton != null) playerPlayButton.setText(tr(source.getPlayWhenReady() ? "Pause" : "Play"));
                 int state = source.getPlaybackState();
                 playerView.setKeepScreenOn(source.getPlayWhenReady()
                     && (state == Player.STATE_READY || state == Player.STATE_BUFFERING));
@@ -207,6 +309,52 @@ public final class MainActivity extends Activity implements Speech.Host {
         player.prepare();
         player.play();
         playerView.hideController();
+        if (tvMode) playerView.requestFocus();
+    }
+
+    private void toggleMovie() {
+        if (player == null) return;
+        if (player.getPlayWhenReady()) player.pause(); else player.play();
+    }
+
+    private void seekRelative(long offset) {
+        if (player == null || !player.isCurrentMediaItemSeekable()) return;
+        long end = player.getDuration() == C.TIME_UNSET ? Long.MAX_VALUE : player.getDuration();
+        player.seekTo(Math.max(0, Math.min(end, player.getCurrentPosition() + offset)));
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (player == null || playerView == null || !screen.equals("player")) return super.dispatchKeyEvent(event);
+        int key = event.getKeyCode();
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean visible = playerView.isControllerFullyVisible();
+        if (key == KeyEvent.KEYCODE_SPACE || key == KeyEvent.KEYCODE_K || key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            if (down && event.getRepeatCount() == 0) toggleMovie();
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_MEDIA_PLAY || key == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            if (down) { if (key == KeyEvent.KEYCODE_MEDIA_PLAY) player.play(); else player.pause(); }
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_MEDIA_REWIND || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                || key == KeyEvent.KEYCODE_J || key == KeyEvent.KEYCODE_L) {
+            if (down) seekRelative(key == KeyEvent.KEYCODE_MEDIA_REWIND || key == KeyEvent.KEYCODE_J ? -10_000 : 10_000);
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_MENU || (down && !visible && isNavigationKey(key))) {
+            if (down && event.getRepeatCount() == 0) {
+                if (visible) { playerView.hideController(); playerView.requestFocus(); }
+                else { playerView.showController(); if (playerPlayButton != null) playerPlayButton.requestFocus(); }
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private static boolean isNavigationKey(int key) {
+        return key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_TAB
+            || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
+            || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
     }
     private void movieMenu(View anchor){
         PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add(tr("Import subtitle file")).setOnMenuItemClickListener(i->{pendingMovie=movie;pendingTitle=movieTitle;pick(SUBTITLE,"*/*");return true;});
@@ -253,7 +401,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private void releasePlayer(){
         speech.stop();if(playerView!=null){playerView.setPlayer(null);playerView=null;}
         if(player!=null){ExoPlayer old=player;player=null;old.release();}
-        cues=CueGroup.EMPTY_TIME_ZERO;lastCueTime=Long.MIN_VALUE;lastCue="";subtitleButton=null;
+        cues=CueGroup.EMPTY_TIME_ZERO;lastCueTime=Long.MIN_VALUE;lastCue="";subtitleButton=null;playerPlayButton=null;
     }
     private void toggle(LinearLayout list,String title,String key,boolean def){Switch s=new Switch(this);s.setText(tr(title));s.setTextColor(FG);s.setChecked(prefs.getBoolean(key,def));s.setPadding(0,d(10),0,d(10));s.setOnCheckedChangeListener((b,v)->prefs.edit().putBoolean(key,v).apply());add(list,s);}
     private void slider(LinearLayout list, String title, String key, float min, float max, float defaultValue) {
@@ -371,7 +519,13 @@ public final class MainActivity extends Activity implements Speech.Host {
 
     @Override public void onBackPressed() {
         if (screen.equals("settings")) leaveSettings();
-        else if (screen.equals("player")) showLibrary();
+        else if (screen.equals("tv-videos")) showLibrary();
+        else if (screen.equals("player")) {
+            if (tvMode && playerView != null && playerView.isControllerFullyVisible()) {
+                playerView.hideController();
+                playerView.requestFocus();
+            } else showLibrary();
+        }
         else super.onBackPressed();
     }
     @Override protected void onDestroy(){destroyed=true;releasePlayer();speech.close();files.shutdownNow();super.onDestroy();}

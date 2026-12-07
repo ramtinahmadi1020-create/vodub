@@ -44,7 +44,8 @@ else
         exit 1
       fi
       cat "$log"
-      bash scripts/test-android.sh "$real_gradle" > "$log" 2>&1
+      for device in phone tv; do
+      bash scripts/test-android.sh "$real_gradle" "$device" > "$log" 2>&1
       smoke_result=$?
       if (( smoke_result != 0 )); then
         tail -150 "$log"
@@ -53,13 +54,14 @@ else
         message=${message//$'\n'/%0A}
         message=${message//$'\r'/%0D}
         if (( smoke_result == 77 )); then
-          printf '::warning title=Android emulator unavailable::%s\n' "$message"
+          printf '::warning title=%s emulator unavailable::%s\n' "$device" "$message"
         else
-          printf '::error title=Android smoke test::%s\n' "$message"
+          printf '::error title=%s smoke test::%s\n' "$device" "$message"
           exit 1
         fi
       fi
       tail -25 "$log"
+      done
       ;;
   esac
 fi

@@ -6,11 +6,12 @@ android {
         applicationId 'com.vodub.player.standalone'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName '1.0.5'
+        versionCode 9
+        versionName '1.0.6'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/voice-assets'))
+    sourceSets.androidTest.assets.srcDir('src/test/resources')
     androidResources { noCompress += 'bz2' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

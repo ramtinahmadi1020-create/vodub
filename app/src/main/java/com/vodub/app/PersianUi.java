@@ -47,6 +47,14 @@ final class PersianUi {
             case "The model did not generate any audio.": return "مدل هیچ صدایی تولید نکرد.";
             case "Couldn't generate Persian audio. Check your free storage and retry.": return "تولید صدای فارسی ناموفق بود. فضای خالی گوشی را بررسی و دوباره امتحان کنید.";
             case "Couldn't play narration audio.": return "پخش صدای گوینده ناموفق بود.";
+            case "Browse TV videos": return "مرور فیلم‌های تلویزیون";
+            case "TV videos": return "فیلم‌های تلویزیون";
+            case "Use the remote arrows and OK to select. Press Back to return.": return "با جهت‌های کنترل و دکمهٔ تأیید انتخاب کنید. برای برگشت، دکمهٔ بازگشت را بزنید.";
+            case "Loading videos…": return "در حال بارگذاری فیلم‌ها…";
+            case "No indexed videos found. Try opening the file from a TV file manager.": return "فیلمی در فهرست تلویزیون پیدا نشد. فایل را از مدیر فایل تلویزیون باز کنید.";
+            case "TV video access was not granted. You can still open a file from a TV file manager.": return "دسترسی به فیلم‌ها داده نشد. هنوز می‌توانید از مدیر فایل تلویزیون فیلم باز کنید.";
+            case "Pause": return "مکث";
+            case "Play": return "پخش";
             default: return english;
         }
     }

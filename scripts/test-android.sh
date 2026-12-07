@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdk=${ANDROID_HOME:?Android SDK is required}
+target=android-30
 image='system-images;android-30;google_apis;x86_64'
+if [[ "${2:-phone}" == tv ]]; then
+  image=$(sdkmanager --list | awk -F ' *\| *' '/system-images;android-[0-9]+;(google-tv|android-tv);x86_64[[:space:]]*\|/ {gsub(/^ +| +$/, "", $1); print $1}' | sort -Vu | tail -1)
+  if [[ -z "$image" ]]; then echo 'No x86_64 Android TV image advertised by sdkmanager.'; exit 77; fi
+  target=$(cut -d';' -f2 <<< "$image")
+fi
 if ! sdkmanager --install 'emulator' 'platform-tools' "$image" > /tmp/vodub-sdk.log 2>&1; then
   tr '\r' '\n' < /tmp/vodub-sdk.log | grep -v '^\[' | tail -25 || true
   echo 'Android emulator SDK installation failed on the runner.'
@@ -14,7 +20,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 avd_dir="$ANDROID_AVD_HOME/vodub_smoke.avd"
 printf 'no\n' | avdmanager create avd --force -n vodub_smoke -k "$image" -p "$avd_dir" || exit 77
 if [[ ! -f "$avd_dir/config.ini" ]]; then ls -la "$ANDROID_AVD_HOME"; exit 77; fi
-printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$avd_dir" > "$ANDROID_AVD_HOME/vodub_smoke.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=%s\n' "$avd_dir" "$target" > "$ANDROID_AVD_HOME/vodub_smoke.ini"
 accel=off
 ls -l /dev/kvm || true
 if [[ -e /dev/kvm ]] && sudo chmod a+rw /dev/kvm; then accel=on; fi
