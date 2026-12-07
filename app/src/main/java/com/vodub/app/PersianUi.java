@@ -55,6 +55,8 @@ final class PersianUi {
             case "TV video access was not granted. You can still open a file from a TV file manager.": return "دسترسی به فیلم‌ها داده نشد. هنوز می‌توانید از مدیر فایل تلویزیون فیلم باز کنید.";
             case "Pause": return "مکث";
             case "Play": return "پخش";
+            case "Seek back 10 seconds": return "ده ثانیه عقب";
+            case "Seek forward 10 seconds": return "ده ثانیه جلو";
             default: return english;
         }
     }

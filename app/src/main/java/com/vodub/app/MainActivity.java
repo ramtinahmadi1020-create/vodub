@@ -259,11 +259,16 @@ public final class MainActivity extends Activity implements Speech.Host {
         overlay.addView(tools);
         if (tvMode) {
             LinearLayout transport = new LinearLayout(this);
-            transport.addView(button("Back", this::showLibrary));
-            transport.addView(button("−10 s", () -> seekRelative(-10_000)));
+            Button back = button("Back", this::showLibrary);
+            Button rewind = button("−10 s", () -> seekRelative(-10_000));
+            rewind.setContentDescription(tr("Seek back 10 seconds"));
             playerPlayButton = button("Pause", this::toggleMovie);
-            transport.addView(playerPlayButton);
-            transport.addView(button("+10 s", () -> seekRelative(10_000)));
+            Button forward = button("+10 s", () -> seekRelative(10_000));
+            forward.setContentDescription(tr("Seek forward 10 seconds"));
+            for (Button control : new Button[] {back, rewind, playerPlayButton, forward}) {
+                control.setSingleLine(true);
+                transport.addView(control, new LinearLayout.LayoutParams(0, -2, 1));
+            }
             overlay.addView(transport);
         }
         status = text("Preparing video and subtitles…", 12, MUTED);

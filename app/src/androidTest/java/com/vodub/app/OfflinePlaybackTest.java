@@ -114,7 +114,7 @@ public class OfflinePlaybackTest {
         }
         assertNotNull("Keyboard or remote reveals the player controls", device.wait(Until.findObject(By.desc("Video options")), 5000));
         assertNotNull("MKV was opened and an embedded text track was loaded", device.wait(Until.findObject(By.text("Embedded subtitles")), 10000));
-        if (tv) assertNotNull("TV transport controls are present", device.findObject(By.text("+10 s")));
+        if (tv) assertNotNull("TV transport controls are present", device.wait(Until.findObject(By.desc("Seek forward 10 seconds")), 5000));
         assertTrue(device.pressKeyCode(android.view.KeyEvent.KEYCODE_SPACE));
     }
 }
