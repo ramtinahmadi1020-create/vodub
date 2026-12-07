@@ -12,6 +12,8 @@ if ! check "$p" 2>/dev/null; then
   mv "$p.tmp" "$p"
 fi
 
+bash scripts/fetch-voice.sh
+
 # Report compiler/lint diagnostics in GitHub Checks if the runner logs are inaccessible.
 if [[ "${GITHUB_ACTIONS:-}" == true && -n "${GITHUB_PATH:-}" ]]; then
   real_gradle=$(command -v gradle)

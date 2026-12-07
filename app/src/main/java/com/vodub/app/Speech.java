@@ -63,7 +63,7 @@ final class Speech {
     }
 
     void warm() {
-        if (closed || !Models.ready(context)) return;
+        if (closed) return;
         worker.execute(() -> {
             try { load(); }
             catch (RuntimeException | LinkageError e) { Log.w("VoDubSpeech", "Model warm-up failed", e); }
@@ -73,7 +73,7 @@ final class Speech {
     void clearPending() { pending = null; }
 
     void narrate(String text, float speed, float volume) {
-        if (closed || text.isEmpty() || volume <= 0 || !Models.ready(context)) return;
+        if (closed || text.isEmpty() || volume <= 0) return;
         Request cue = new Request(text, speed, volume, SystemClock.elapsedRealtime() + MAX_CUE_WAIT_MS);
         if (active) pending = cue;
         else start(cue);
@@ -81,7 +81,7 @@ final class Speech {
 
     void preview(String text, float speed, float volume) {
         stop();
-        if (!closed && Models.ready(context)) start(new Request(text, speed, volume, Long.MAX_VALUE));
+        if (!closed) start(new Request(text, speed, volume, Long.MAX_VALUE));
     }
 
     void unload() {
@@ -91,6 +91,8 @@ final class Speech {
 
     private void load() {
         if (engine != null) return;
+        try { Models.install(context); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException("Bundled voice could not be prepared", e); }
         File dir = Models.root(context);
         File model = Models.model(dir);
         if (model == null) throw new IllegalStateException("Persian model is missing");
@@ -122,7 +124,7 @@ final class Speech {
                 });
             } catch (RuntimeException | LinkageError e) {
                 Log.e("VoDubSpeech", "Persian synthesis failed", e);
-                main.post(() -> fail(token, "Couldn't generate Persian audio. Try reinstalling the voice."));
+                main.post(() -> fail(token, "Couldn't generate Persian audio. Check your free storage and retry."));
             }
         });
     }
