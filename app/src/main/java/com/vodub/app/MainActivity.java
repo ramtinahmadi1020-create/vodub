@@ -59,7 +59,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private void add(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=d(10);parent.addView(v,p);}
     private void startScreen(String name,String title){
-        setImmersive(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(16),d(12),d(16),d(6));setContentView(root);
+        setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(16),d(12),d(16),d(6));setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);top.setGravity(Gravity.CENTER_VERTICAL);
         if(!name.equals("library"))top.addView(button("Back",this::leaveSettings));
         TextView heading=text(title,23,FG);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setGravity(Gravity.CENTER);
@@ -144,7 +144,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         theater.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         theater.setBackgroundColor(Color.BLACK);
         setContentView(theater);
-        setImmersive(true);
+        setTheaterSystemBars(true);
 
         playerView = new PlayerView(this);
         playerView.setShowSubtitleButton(false);
@@ -340,7 +340,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         });
     }
 
-    private void setImmersive(boolean active) {
+    private void setTheaterSystemBars(boolean active) {
         View decor = getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
@@ -357,7 +357,7 @@ public final class MainActivity extends Activity implements Speech.Host {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused && screen.equals("player")) setImmersive(true);
+        if (focused && screen.equals("player")) setTheaterSystemBars(true);
     }
 
     @Override protected void onStop(){if(player!=null)player.pause();speech.stop();super.onStop();}
