@@ -29,6 +29,10 @@ if (( rc != 0 )); then
   message=${message//$'\n'/%0A}
   message=${message//$'\r'/%0D}
   printf '::error title=Gradle diagnostics::%s\n' "$message"
+else
+  case " $* " in
+    *' assembleDebug '*) bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?" ;;
+  esac
 fi
 exit "$rc"
 WRAPPER
