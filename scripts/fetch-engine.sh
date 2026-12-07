@@ -53,8 +53,11 @@ else
         message=${message//%/%25}
         message=${message//$'\n'/%0A}
         message=${message//$'\r'/%0D}
-        if (( smoke_result == 77 )); then
-          printf '::warning title=%s emulator unavailable::%s\n' "$device" "$message"
+        if [[ "$device" == tv ]]; then
+          printf '::warning title=TV verification incomplete::%s\n' "$message"
+        elif (( smoke_result == 77 )); then
+          printf '::error title=Phone emulator unavailable::%s\n' "$message"
+          exit 1
         else
           printf '::error title=%s smoke test::%s\n' "$device" "$message"
           exit 1

@@ -48,6 +48,7 @@ adb shell input keyevent 82 || true
 adb shell svc wifi disable || true
 # Wi-Fi can be disabled on TV; the cellular service may not exist.
 adb shell svc data disable || true
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log 2>&1; then
   adb logcat -d -s AndroidRuntime VoDubSpeech > /tmp/vodub-android-failure.log
   if [[ "${2:-phone}" == tv ]] && grep -q 'Process: com.android.systemui' /tmp/vodub-android-failure.log \
@@ -57,7 +58,7 @@ if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log
     exit 77
   fi
   grep -E 'FATAL|VoDubSpeech|Caused by' /tmp/vodub-android-failure.log | tail -12 || true
-  grep -E -A 2 'FAILED|AssertionError|error:|TestRunner|No tests' /tmp/vodub-instrumentation.log | tail -35 || true
+  tail -35 /tmp/vodub-instrumentation.log
   exit 1
 fi
 cat /tmp/vodub-instrumentation.log
