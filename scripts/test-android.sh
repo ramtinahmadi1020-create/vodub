@@ -49,6 +49,7 @@ adb shell svc wifi disable || true
 # Wi-Fi can be disabled on TV; the cellular service may not exist.
 adb shell svc data disable || true
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb uninstall com.vodub.player.v116
 if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vodub-instrumentation.log 2>&1; then
   adb logcat -d -s AndroidRuntime VoDubSpeech > /tmp/vodub-android-failure.log
   if [[ "${2:-phone}" == tv ]] && grep -q 'Process: com.android.systemui' /tmp/vodub-android-failure.log \
