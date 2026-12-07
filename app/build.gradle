@@ -19,3 +19,31 @@ dependencies {
     implementation files('libs/sherpa.aar')
     testImplementation 'junit:junit:4.13.2'
 }
+
+// Surface failures in the GitHub Checks tab even when the runner log archive is unavailable.
+if (System.getenv('GITHUB_ACTIONS') == 'true') {
+    def annotation = { String message ->
+        System.out.println('::error::' + message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+    }
+    tasks.withType(JavaCompile).configureEach {
+        logging.addStandardErrorListener { CharSequence message ->
+            if (message.toString().trim()) annotation(message.toString())
+        }
+    }
+    tasks.withType(Test).configureEach {
+        afterTest { descriptor, result ->
+            if (result.exception != null) annotation(descriptor.name + ': ' + result.exception.message)
+        }
+    }
+    gradle.taskGraph.afterTask { task, state ->
+        if (state.failure != null) {
+            def details = []
+            for (Throwable cause = state.failure; cause != null && details.size() < 6; cause = cause.cause) {
+                if (cause.message) details.add(cause.message)
+            }
+            annotation(task.path + ': ' + details.join('\n').take(4000))
+            def report = layout.buildDirectory.file('reports/lint-results-debug.txt').get().asFile
+            if (task.name.startsWith('lint') && report.isFile()) annotation(report.text.take(4000))
+        }
+    }
+}
