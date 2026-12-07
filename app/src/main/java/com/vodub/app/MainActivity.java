@@ -122,6 +122,12 @@ public final class MainActivity extends Activity implements Speech.Host {
             }
         }
     }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (!openIntentVideo(intent)) showLibrary();
+    }
+
     private boolean openIntentVideo(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return false;
         Uri uri = intent.getData();
@@ -224,6 +230,7 @@ public final class MainActivity extends Activity implements Speech.Host {
 
         playerView = new PlayerView(localizedContext());
         playerView.setShowSubtitleButton(false);
+        if (tvMode) playerView.setFocusable(true);
         playerView.setControllerHideOnTouch(true);
         playerView.setControllerShowTimeoutMs(0);
         theater.addView(playerView, new FrameLayout.LayoutParams(-1, -1));
