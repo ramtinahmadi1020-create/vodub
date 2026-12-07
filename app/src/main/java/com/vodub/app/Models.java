@@ -9,9 +9,9 @@ import java.security.MessageDigest;
 
 final class Models {
     static final long LIMIT = 1_000_000_000L;
-    private static final String NAME = "vits-piper-fa_IR-reza_ibrahim-medium";
-    static final int DOWNLOAD_BYTES = 67_187_249;
-    private static final String HASH = "c5a6c1da647f93e284c7956013dd2262210365b80a4870bc28f1ba7bc1f00bfe";
+    private static final String NAME = "vits-piper-fa_IR-ganji-medium";
+    static final int DOWNLOAD_BYTES = 67_186_157;
+    private static final String HASH = "6eae2acccd1b4460159fa5acdad4bb5d2df6d64d8da3e4029dbdff4db14e7a7a";
     private static final String URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" + NAME + ".tar.bz2";
     interface Progress { void update(int percent); }
     static File root(Context c) { return new File(c.getFilesDir(), "voices/"+NAME); }

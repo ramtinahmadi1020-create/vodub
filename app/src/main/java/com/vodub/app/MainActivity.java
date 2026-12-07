@@ -192,6 +192,13 @@ public final class MainActivity extends Activity implements Speech.Host {
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredTextLanguages("fa","fas","per","pes","und").setSelectUndeterminedTextLanguage(true).build());
         player.addListener(new Player.Listener(){
             public void onCues(CueGroup group){cues=group;syncSpeech();}
+            @Override public void onEvents(Player source, Player.Events events) {
+                if (source != player || playerView == null) return;
+                int state = source.getPlaybackState();
+                playerView.setKeepScreenOn(source.getPlayWhenReady()
+                    && (state == Player.STATE_READY || state == Player.STATE_BUFFERING));
+            }
+
             @Override public void onIsPlayingChanged(boolean playing) { if (playing) syncSpeech(); }
             @Override public void onPlayWhenReadyChanged(boolean playing, int reason) {
                 if (!playing) { speech.stop(); lastCueTime=Long.MIN_VALUE; }
@@ -250,7 +257,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         }
         if(cues.presentationTimeUs==lastCueTime&&words.equals(lastCue))return;
         lastCueTime=cues.presentationTimeUs;lastCue=words;
-        speech.narrate(words, prefs.getFloat("speed",0.92f), prefs.getFloat("voiceVolume",1f));
+        speech.narrate(words, prefs.getFloat("speed",0.92f), prefs.getFloat("narrationGainV2", NarrationGain.DEFAULT));
     }
     @Override public void duck(boolean on) {
         if (player != null) player.setVolume((on ? prefs.getFloat("duck",0.45f) : 1f) * prefs.getFloat("movieVolume",1f));
@@ -282,13 +289,13 @@ public final class MainActivity extends Activity implements Speech.Host {
         toggle(content, "Show subtitle text", "display", true);
         toggle(content, "Read Persian subtitles aloud", "speech", true);
         slider(content, "Narration speed", "speed", 0.65f, 1.5f, 0.92f);
-        slider(content, "Narration volume", "voiceVolume", 0, 1, 1);
+        slider(content, "Narration volume", "narrationGainV2", 0, NarrationGain.MAX, NarrationGain.DEFAULT);
         slider(content, "Movie volume", "movieVolume", 0, 1, 1);
         slider(content, "Movie volume during narration", "duck", 0, 1, 0.45f);
         add(content, text("Offline Persian voice", 21, FG));
         add(content, text("One-time download. Playback and narration run locally after installation.", 14, MUTED));
         boolean ready = Models.ready(this);
-        String description = "Piper Reza Ibrahim · full precision · 67.2 MB";
+        String description = "Piper Ganji · male Persian voice · 67.2 MB";
         modelStatus = text(installing ? "Download in progress…" : ready ? "Installed and ready offline" : description, 14, MUTED);
         add(content, modelStatus);
         if (!ready && !installing) {
@@ -301,7 +308,7 @@ public final class MainActivity extends Activity implements Speech.Host {
             add(content, button("Play voice sample", () -> {
                 modelStatus.setText("Generating sample…");
                 speech.preview(SubtitleFiles.speech("سلام! حالت چطوره؟ امروز هوا خیلی خوبه… بریم قدم بزنیم؟"),
-                    prefs.getFloat("speed", 0.92f), Math.max(0.4f, prefs.getFloat("voiceVolume", 1f)));
+                    prefs.getFloat("speed", 0.92f), Math.max(0.4f, prefs.getFloat("narrationGainV2", NarrationGain.DEFAULT)));
             }));
             add(content, button("Remove voice", () -> new AlertDialog.Builder(this)
                 .setTitle("Remove installed voice?")
@@ -360,7 +367,12 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (focused && screen.equals("player")) setTheaterSystemBars(true);
     }
 
-    @Override protected void onStop(){if(player!=null)player.pause();speech.stop();super.onStop();}
+    @Override protected void onStop() {
+        if (player != null) player.pause();
+        if (playerView != null) playerView.setKeepScreenOn(false);
+        speech.stop();
+        super.onStop();
+    }
     private void leaveSettings() {
         if (settingsMovie == null) { showLibrary(); return; }
         Uri previous = settingsMovie;

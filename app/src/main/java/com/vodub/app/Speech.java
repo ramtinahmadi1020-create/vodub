@@ -118,7 +118,7 @@ final class Speech {
                 main.post(() -> {
                     if (closed || token != serial) return;
                     if (rate <= 0 || pcm.length == 0) fail(token, "The model did not generate any audio.");
-                    else play(pcm, rate, request.volume, token);
+                    else play(pcm, rate, token);
                 });
             } catch (RuntimeException | LinkageError e) {
                 Log.e("VoDubSpeech", "Persian synthesis failed", e);
@@ -137,7 +137,7 @@ final class Speech {
                 GeneratedAudio generated = engine.generate(parts[i].trim(), 0, request.speed);
                 if (generated.getSampleRate() == rate) {
                     for (float f : generated.getSamples()) {
-                        short sample = (short) (Math.max(-1f, Math.min(1f, f)) * 32767);
+                        short sample = NarrationGain.toPcm(f, request.volume);
                         pcm.write(sample & 255);
                         pcm.write((sample >>> 8) & 255);
                     }
@@ -151,7 +151,7 @@ final class Speech {
         return pcm.toByteArray();
     }
 
-    private void play(byte[] pcm, int rate, float volume, long token) {
+    private void play(byte[] pcm, int rate, long token) {
         try {
             audio = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -162,7 +162,6 @@ final class Speech {
             short[] samples = new short[pcm.length / 2];
             java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples);
             if (audio.write(samples, 0, samples.length) != samples.length) throw new IllegalStateException("PCM write failed");
-            audio.setVolume(volume);
             int frames = pcm.length / 2;
             audio.setNotificationMarkerPosition(frames);
             audio.setPlaybackPositionUpdateListener(new AudioTrack.OnPlaybackPositionUpdateListener() {
