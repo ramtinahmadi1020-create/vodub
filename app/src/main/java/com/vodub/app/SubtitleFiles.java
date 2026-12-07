@@ -38,10 +38,10 @@ final class SubtitleFiles {
         throw new IOException("Unsupported or empty subtitle");
     }
     static String speech(String text){
-        String s=text.replace('ي','ی').replace('ك','ک').replace('\u200c',' ').replaceAll("[\\s\\p{Z}]+"," ").trim();
+        String s=text.replace('ي','ی').replace('ك','ک').replace('\u200c',' ').replace('،', ',').replace('؟', '?').replace('؛', ';').replaceAll("\\.{3,}", "…").replaceAll("[\\s\\p{Z}]+"," ").trim();
         boolean persian=false;
         for(int i=0;i<s.length();i++)if(Character.isLetter(s.charAt(i))&&Character.UnicodeBlock.of(s.charAt(i))==Character.UnicodeBlock.ARABIC){persian=true;break;}
         if(!persian)return "";
-        return s.length()>360?s.substring(0,360):s;
+        return s.length() <= 2400 ? s : s.substring(0, 2400).replaceFirst("\\s+\\S*$", "");
     }
 }

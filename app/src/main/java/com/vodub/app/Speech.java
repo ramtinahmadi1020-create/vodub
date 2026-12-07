@@ -1,70 +1,221 @@
 package com.vodub.app;
 
 import android.content.Context;
-import android.media.*;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.os.Handler;
-import com.k2fsa.sherpa.onnx.*;
+import android.os.SystemClock;
+import android.util.Log;
+import com.k2fsa.sherpa.onnx.GeneratedAudio;
+import com.k2fsa.sherpa.onnx.OfflineTts;
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig;
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig;
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.util.concurrent.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
+/** Main-thread playback, serial native inference, and one replaceable pending cue. */
 final class Speech {
     interface Host { void duck(boolean on); void error(String message); }
+
+    private static final long MAX_CUE_WAIT_MS = 3_000;
     private final Context context;
     private final Handler main;
     private final Host host;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private OfflineTts engine;
-    private Models.Voice loaded;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private OfflineTts engine; // Only the worker may access the native handle.
     private AudioTrack audio;
     private Future<?> job;
+    private Request pending;
     private long serial;
+    private boolean active;
     private boolean closed;
-    Speech(Context context, Handler main, Host host){this.context=context.getApplicationContext();this.main=main;this.host=host;}
-    void stop(){
+
+    private static final class Request {
+        final String text;
+        final float speed, volume;
+        final long expires;
+
+        Request(String text, float speed, float volume, long expires) {
+            this.text = text;
+            this.speed = speed;
+            this.volume = volume;
+            this.expires = expires;
+        }
+    }
+
+    Speech(Context context, Handler main, Host host) {
+        this.context = context.getApplicationContext();
+        this.main = main;
+        this.host = host;
+    }
+
+    void stop() {
         serial++;
-        if(job!=null){job.cancel(false);job=null;}
-        if(audio!=null){audio.release();audio=null;host.duck(false);}
+        pending = null;
+        active = false;
+        if (job != null) { job.cancel(true); job = null; }
+        releaseAudio();
     }
-    void warm(Models.Voice voice){if(!closed&&voice!=null)worker.execute(()->{try{load(voice);}catch(RuntimeException|LinkageError ignored){}});}
-    private void load(Models.Voice voice){
-        if(loaded==voice&&engine!=null)return;
-        if(engine!=null){engine.free();engine=null;}
-        File dir=Models.root(context,voice), model=Models.model(dir);
-        if(model==null)throw new IllegalStateException("No model");
-        OfflineTtsVitsModelConfig v=new OfflineTtsVitsModelConfig();
-        v.setModel(model.getAbsolutePath());v.setTokens(new File(dir,"tokens.txt").getAbsolutePath());v.setDataDir(new File(dir,"espeak-ng-data").getAbsolutePath());
-        OfflineTtsModelConfig m=new OfflineTtsModelConfig();m.setVits(v);m.setNumThreads(2);
-        OfflineTtsConfig config=new OfflineTtsConfig();config.setModel(m);
-        engine=new OfflineTts(null,config);loaded=voice;
-    }
-    void say(Models.Voice voice,String text,float speed,float volume){
-        stop(); if(closed||voice==null||text.isEmpty()||volume<=0)return;
-        long request=serial;
-        job=worker.submit(()->{
-            try{
-                load(voice);
-                GeneratedAudio generated=engine.generate(text,0,speed);
-                if(generated.getSamples().length==0 || generated.getSampleRate()<=0) return;
-                main.post(()->{if(!closed&&serial==request)play(generated,volume,request);});
-            }catch(RuntimeException|LinkageError e){main.post(()->{if(!closed&&serial==request)host.error("ساخت صدای فارسی ناموفق بود.");});}
+
+    void warm() {
+        if (closed || !Models.ready(context)) return;
+        worker.execute(() -> {
+            try { load(); }
+            catch (RuntimeException | LinkageError e) { Log.w("VoDubSpeech", "Model warm-up failed", e); }
         });
     }
-    private void play(GeneratedAudio a,float volume,long request){
-        float[] samples=a.getSamples();
-        try{
-            short[] pcm=new short[samples.length];for(int i=0;i<pcm.length;i++)pcm[i]=(short)(Math.max(-1f,Math.min(1f,samples[i]))*32767);
-            audio=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(a.getSampleRate()).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length*2).build();
-            if(audio.write(pcm,0,pcm.length)!=pcm.length)throw new IllegalStateException("PCM write failed");
-            audio.setVolume(volume);audio.setNotificationMarkerPosition(pcm.length);
-            audio.setPlaybackPositionUpdateListener(new AudioTrack.OnPlaybackPositionUpdateListener(){
-                public void onMarkerReached(AudioTrack track){if(serial==request)stop();}
-                public void onPeriodicNotification(AudioTrack track){}
-            },main);
-            host.duck(true);audio.play();
-            main.postDelayed(()->{if(serial==request)stop();},pcm.length*1000L/a.getSampleRate()+300);
-        }catch(RuntimeException e){stop();host.error("پخش صدای زیرنویس ناموفق بود.");}
+
+    void clearPending() { pending = null; }
+
+    void narrate(String text, float speed, float volume) {
+        if (closed || text.isEmpty() || volume <= 0 || !Models.ready(context)) return;
+        Request cue = new Request(text, speed, volume, SystemClock.elapsedRealtime() + MAX_CUE_WAIT_MS);
+        if (active) pending = cue;
+        else start(cue);
     }
-    void close(){closed=true;stop();worker.execute(()->{if(engine!=null)engine.free();});worker.shutdown();}
+
+    void preview(String text, float speed, float volume) {
+        stop();
+        if (!closed && Models.ready(context)) start(new Request(text, speed, volume, Long.MAX_VALUE));
+    }
+
+    void unload() {
+        stop();
+        worker.execute(this::freeEngine);
+    }
+
+    private void load() {
+        if (engine != null) return;
+        File dir = Models.root(context);
+        File model = Models.model(dir);
+        if (model == null) throw new IllegalStateException("Persian model is missing");
+        OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
+        vits.setModel(model.getAbsolutePath());
+        vits.setTokens(new File(dir, "tokens.txt").getAbsolutePath());
+        vits.setDataDir(new File(dir, "espeak-ng-data").getAbsolutePath());
+        OfflineTtsModelConfig modelConfig = new OfflineTtsModelConfig();
+        modelConfig.setVits(vits);
+        modelConfig.setNumThreads(2);
+        OfflineTtsConfig config = new OfflineTtsConfig();
+        config.setModel(modelConfig);
+        config.setSilenceScale(0.7f);
+        engine = new OfflineTts(null, config);
+    }
+
+    private void start(Request request) {
+        long token = ++serial;
+        active = true;
+        job = worker.submit(() -> {
+            try {
+                load();
+                byte[] pcm = synthesize(request);
+                int rate = engine.sampleRate();
+                main.post(() -> {
+                    if (closed || token != serial) return;
+                    if (rate <= 0 || pcm.length == 0) fail(token, "The model did not generate any audio.");
+                    else play(pcm, rate, request.volume, token);
+                });
+            } catch (RuntimeException | LinkageError e) {
+                Log.e("VoDubSpeech", "Persian synthesis failed", e);
+                main.post(() -> fail(token, "Couldn't generate Persian audio. Try reinstalling the voice."));
+            }
+        });
+    }
+
+    private byte[] synthesize(Request request) {
+        ByteArrayOutputStream pcm = new ByteArrayOutputStream();
+        int rate = engine.sampleRate();
+        String[] parts = request.text.split("…", -1);
+        for (int i = 0; i < parts.length; i++) {
+            if (Thread.currentThread().isInterrupted()) return new byte[0];
+            if (!parts[i].trim().isEmpty()) {
+                GeneratedAudio generated = engine.generate(parts[i].trim(), 0, request.speed);
+                if (generated.getSampleRate() == rate) {
+                    for (float f : generated.getSamples()) {
+                        short sample = (short) (Math.max(-1f, Math.min(1f, f)) * 32767);
+                        pcm.write(sample & 255);
+                        pcm.write((sample >>> 8) & 255);
+                    }
+                }
+            }
+            if (i + 1 < parts.length && pcm.size() > 0) {
+                int pauseBytes = rate * 2 * 420 / 1000;
+                for (int n = 0; n < pauseBytes / 2; n++) { pcm.write(0); pcm.write(0); }
+            }
+        }
+        return pcm.toByteArray();
+    }
+
+    private void play(byte[] pcm, int rate, float volume, long token) {
+        try {
+            audio = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length).build();
+            short[] samples = new short[pcm.length / 2];
+            java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples);
+            if (audio.write(samples, 0, samples.length) != samples.length) throw new IllegalStateException("PCM write failed");
+            audio.setVolume(volume);
+            int frames = pcm.length / 2;
+            audio.setNotificationMarkerPosition(frames);
+            audio.setPlaybackPositionUpdateListener(new AudioTrack.OnPlaybackPositionUpdateListener() {
+                @Override public void onMarkerReached(AudioTrack track) { finish(token); }
+                @Override public void onPeriodicNotification(AudioTrack track) {}
+            }, main);
+            host.duck(true);
+            audio.play();
+            long duration = frames * 1000L / rate;
+            main.postDelayed(() -> checkDrain(token, frames, SystemClock.elapsedRealtime() + 3_000), duration);
+        } catch (RuntimeException e) {
+            Log.e("VoDubSpeech", "Speech playback failed", e);
+            fail(token, "Couldn't play narration audio.");
+        }
+    }
+
+    private void checkDrain(long token, int frames, long deadline) {
+        if (token != serial || audio == null) return;
+        if (audio.getPlaybackHeadPosition() >= frames || SystemClock.elapsedRealtime() >= deadline) finish(token);
+        else main.postDelayed(() -> checkDrain(token, frames, deadline), 100);
+    }
+
+    private void fail(long token, String message) {
+        if (closed || token != serial) return;
+        host.error(message);
+        finish(token);
+    }
+
+    private void finish(long token) {
+        if (token != serial || !active) return;
+        active = false;
+        job = null;
+        releaseAudio();
+        Request next = pending;
+        pending = null;
+        if (next != null && next.expires >= SystemClock.elapsedRealtime()) start(next);
+    }
+
+    private void releaseAudio() {
+        if (audio == null) return;
+        audio.release();
+        audio = null;
+        host.duck(false);
+    }
+
+    private void freeEngine() {
+        if (engine != null) { engine.free(); engine = null; }
+    }
+
+    void close() {
+        closed = true;
+        stop();
+        worker.execute(this::freeEngine);
+        worker.shutdown();
+    }
 }

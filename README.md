@@ -1,20 +1,21 @@
-# VoDub 1.0.0
+# VoDub
 
-پلیر اندروید با رابط فارسی و پوستهٔ تیره. برای خواندن آفلاین زیرنویس متنی فارسی، ابتدا از تنظیمات یکی از پنج بستهٔ Piper را **به‌صورت دستی** دانلود کنید. هیچ وزنهٔ مدل در APK نیست. بسته‌ها از انتشار رسمی [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) دریافت و با اندازه و SHA-256 بررسی می‌شوند. حجم دانلود هر بسته حدود ۲۱ تا ۶۸ مگابایت و سقف مجموع مدل‌های نصب‌شده ۵۰۰ مگابایت است. نام سطح‌ها رتبه‌بندی علمی کیفیت نیست؛ دکمهٔ نمونه برای مقایسهٔ صداهاست.
+Android video player with an English dark interface and optional offline Persian subtitle narration. Open a local file or give the app permission to list local videos. Tap the fullscreen video to show or hide the controls; rotation does not recreate the player.
 
-- کتابخانه از MediaStore می‌خواند؛ برای فایل‌های خارج از فهرست، «باز کردن فایل فیلم» را بزنید.
-- پلیر Media3 ترک‌های داخلی MKV را هنگام پخش استخراج می‌کند و ترک فارسی را ترجیح می‌دهد. از منوی ⋮ می‌توانید ترک متنی داخلی UTF-8 یا ASS/SSA را به SRT صادر کنید؛ قالب‌بندی ASS در خروجی حفظ نمی‌شود. زیرنویس تصویری OCR نمی‌شود؛ پخش بعضی کدک‌ها به دستگاه بستگی دارد.
-- از منوی ⋮ پلیر، SRT، ASS/SSA یا WebVTT فارسی وارد کنید. UTF-8، UTF-16 دارای BOM و Windows-1256 قابل خواندن هستند.
-- مخفی کردن نوشته، خواندن را خاموش نمی‌کند. حجم فیلم، کاهش صدای فیلم در زمان خواندن، بلندی گوینده و سرعت آن مستقل‌اند. تولید روی دستگاه شروع می‌شود؛ زمان شروع صدا به سرعت پردازنده وابسته است و برای جلوگیری از عقب‌افتادگی، صدای قبلی با پایان یا تغییر زیرنویس قطع می‌شود.
+## Persian voice
 
-## ساخت و آزمون
+Settings offers one voice: full-precision **Piper Reza Ibrahim**, from the [official sherpa-onnx asset collection](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). The 67.2 MB download is optional and verified by exact byte count and SHA-256 before installation. Internet access is only needed to download the voice. This is a fixed voice model, not adjustable emotional performance; pronunciation quality varies with the subtitle text.
 
-اندروید ۸ یا جدیدتر برای نصب لازم است. برای ساخت، JDK 17، Gradle 8.9 و Android SDK 35 لازم است:
+Subtitle display and narration are independent. Narration is not stopped when a subtitle disappears. To avoid a growing delay, only the latest recent cue waits behind speech already playing; on dense dialogue, some cues can be skipped rather than overlapping or interrupting the current sentence. Seeking or pausing cancels narration. Ellipses add a brief pause.
+
+The video menu imports SRT, ASS/SSA and WebVTT (UTF-8, UTF-16 with BOM, or Windows-1256) or exports supported embedded MKV text subtitles as SRT. Image subtitles are not OCR'd; not all devices support all audio and video codecs.
+
+## Build
+
+Android 8+ is required for installation. Build dependencies: JDK 17, Gradle 8.9, Android SDK 35 and build tools 35.0.0.
 
 ```sh
 bash scripts/build-apk.sh
 ```
 
-الگوی گردش‌کار `ci/android.yml` را با دسترسی مدیریت Workflow به `.github/workflows/android.yml` کپی کنید. گردش‌کار **Android APK** نیز همین مراحل را اجرا می‌کند و در صورت موفقیت `vodubv1.0.0.apk` را به‌عنوان artifact امضاشده با کلید debug منتشر می‌کند. این کلید کلید انتشار عمومی نیست.
-
-آزمون‌ها علاوه بر رمزگذاری زیرنویس و فایل خراب، دو نمونهٔ MKV کوچک تولیدشده با FFmpeg را پوشش می‌دهند: انتخاب ترک فارسی از فیلم چندزبانه با زمان‌بندی دقیق و تشخیص فیلم بدون ترک متنی.
+GitHub Actions runs unit tests and Android lint, builds the debug APK, verifies its signature, and uploads `vodubv1.0.0.apk`. Debug signing keys can differ between runners, so Android may require uninstalling a previous build before sideloading (which erases its app data).

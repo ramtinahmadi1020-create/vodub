@@ -21,4 +21,12 @@ public class SubtitlesTest {
     @Test(expected=IOException.class) public void rejectsGarbage()throws Exception{parse("سلام بدون زمان",StandardCharsets.UTF_8);}
     @Test(expected=IOException.class) public void rejectsOversize()throws Exception{SubtitleFiles.read(new ByteArrayInputStream(new byte[SubtitleFiles.MAX+1]));}
     @Test public void normalizesSpeech(){assertEquals("یک جمله فارسی",SubtitleFiles.speech(" يك\nجمله فارسي "));assertEquals("",SubtitleFiles.speech("English only"));}
+    @Test public void preservesPersianProsodyMarkers(){
+        assertEquals("سلام, خوبی? بله! صبر کن… بعد: برو.", SubtitleFiles.speech("سلام، خوبی؟ بله! صبر کن... بعد: برو."));
+    }
+    @Test public void doesNotCutNormalLongSubtitles(){
+        StringBuilder line = new StringBuilder("سلام");
+        for (int i=0; i<100; i++) line.append(" ادامه");
+        assertEquals(line.toString(), SubtitleFiles.speech(line.toString()));
+    }
 }
