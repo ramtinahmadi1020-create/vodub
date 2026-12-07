@@ -410,7 +410,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (player == null || !foreground || lastFailureReported) return;
         long now = SystemClock.elapsedRealtime();
         long position = player.getCurrentPosition();
-        if (seeks.queued() || !player.getPlayWhenReady() || player.getPlaybackSuppressionReason() != 0
+        if (seeks.queued() || !player.getPlayWhenReady() || player.getPlaybackSuppressionReason() != Player.PLAYBACK_SUPPRESSION_REASON_NONE
                 || player.getPlaybackState() == Player.STATE_ENDED) {
             resetHealthClock(position);
         } else {
