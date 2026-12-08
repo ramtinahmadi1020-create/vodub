@@ -5,3 +5,8 @@ local.properties
 app/libs/*.aar
 *.apk
 *.jks
+
+/vodub-cloud-worker.mjs
+
+node_modules/
+dist/

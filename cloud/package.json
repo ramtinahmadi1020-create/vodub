@@ -1,0 +1,8 @@
+{
+  "name": "vodub-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "node --check worker.mjs", "bundle": "esbuild worker.mjs --bundle --format=esm --platform=browser --outfile=dist/worker.mjs" },
+  "dependencies": { "jose": "6.1.3" },
+  "devDependencies": { "esbuild": "0.25.12" }
+}
