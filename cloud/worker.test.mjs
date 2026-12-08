@@ -19,3 +19,9 @@ test('login generates nonce, state, and PKCE challenge with a secure state cooki
   assert.match(url.searchParams.get('nonce'), /^[a-f0-9]{64}$/);
   assert.match(result.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Lax/);
 });
+
+test('placeholder verifier rejects all purchase submissions', async () => {
+  const result = await worker.fetch(request('/api/purchases/verify', {method: 'POST', body: '{}'}), env);
+  assert.equal(result.status, 503);
+  assert.deepEqual(await result.json(), {error: 'purchase_verification_not_configured'});
+});

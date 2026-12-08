@@ -5,7 +5,7 @@ This deployable Worker implements browser Google OAuth registration and browser 
 1. Rotate the Google OAuth client secret before deploying. Create a Cloudflare Worker and a D1 database on your Cloudflare account. In D1 Console execute `schema.sql`.
 2. In Worker Settings → Bindings add the D1 database as `DB`. Add `PUBLIC_ORIGIN` (for example `https://vodub.example.workers.dev`), and `GOOGLE_CLIENT_ID` as text variables. Add the newly rotated `GOOGLE_CLIENT_SECRET` as a **Secret**. Never put it in Android, the source, or chat.
 3. In Google Cloud, use a Web application OAuth client. Register the exact callback `https://YOUR-WORKER-HOST/auth/google/callback` as an authorized redirect URI. Configure the consent screen and add test users if the OAuth app is in testing mode.
-4. Run `npm ci && npm run bundle` from `cloud/`, or use the supplied single bundled module. In the Worker editor paste the module and deploy. Check `/health`, then open `/auth/google` and complete Google sign-in. Successful login adds one account per Google subject and opens `/account`. Test logout as well.
+4. Run `npm ci && npm run bundle` from `cloud/`, or use the checked-in `worker.mjs` directly. Do not paste `worker-source.mjs`: it requires npm dependencies. In the Worker editor paste the module and deploy. Check `/health`, then open `/auth/google` and complete Google sign-in. Successful login adds one account per Google subject and opens `/account`. Test logout as well.
 
 ## Before activating paid playback
 
@@ -13,3 +13,28 @@ This deployable Worker implements browser Google OAuth registration and browser 
 - Official Android billing SDKs: [Myket](https://github.com/myketstore/myket-billing-client), [Cafe Bazaar](https://github.com/cafebazaar/Poolakey). Configure the four duration products and ten permanent model products separately in each publisher console, subject to the stores' product types and pricing rules. Confirm whether products are prepaid durations or auto-renewing before publishing. Obtain each store's current server-side purchase verification documentation and configure any credentials as Worker secrets.
 - Never grant access based on installer identification or client success alone. Verify each purchase server-side against the intended user, store, package and SKU, deduplicate receipts transactionally, and handle refund/revocation. Extend prepaid access from the later of now and current expiration. Playback quota needs server-side accounting; an entirely offline local counter cannot be made tamper-proof.
 - The current Android app remains unchanged. Browser-to-Android session handoff, entitlement enforcement, store billing, and model downloads are follow-up work. No payment or card details are collected by this Worker.
+
+### Proposed console catalog for 1.2.6
+
+Use the same SKU strings in both stores, if the console allows it. Register passes as repeatable one-time purchases only if the store approves prepaid time extensions. If a panel quotes rials, enter ten times the toman prices below. Do not publish the products yet.
+
+| SKU | Product | Toman |
+|---|---|---:|
+| `vodub_pass_1m` | 1 month access | 50000 |
+| `vodub_pass_3m` | 3 months access | 150000 |
+| `vodub_pass_6m` | 6 months access | 300000 |
+| `vodub_pass_12m` | 12 months access | 600000 |
+
+Reserve `vodub_voice_01` through `vodub_voice_10` for permanent model unlocks at 10000 toman each. Do not publish or assign these to voices until each voice's distribution license and offline compatibility have been verified. Ganji requires no paid SKU.
+
+The current source has a bilingual subscription catalog that uses installer metadata to select Myket (`ir.mservices.market`) or Bazaar (`com.farsitel.bazaar`). This is UI routing only, not payment authorization. Payment launch, store SDK runtime integration, verification, and Android auth remain disabled/unimplemented. The Google Worker still serves browser sign-in only.
+
+### Android TV routing and downloadable voice catalog
+
+Android TV routes only Bazaar installations to Bazaar; other sources get the Bazaar for Android TV installation message. Phone routing still distinguishes Myket, Bazaar, and other sources. Both Android SDK dependencies are declared (Myket 2.2 and Poolakey 2.3.0); no checkout starts until provider wiring and server verification are ready.
+
+Ganji is download-only and free. The reserved SKUs map in order to Reza Ibrahim, Reza Ibrahim FP16, Gyro, Gyro FP16, Ganji Adabi, Ganji Adabi FP16, Amir, Amir FP16, Amir INT8, and Gyro INT8. These are ten packages, not ten separate speakers. Do not publish paid variants until license and quality checks and server entitlement handling are complete.
+
+### Local commerce preview
+
+The Android subscription page has an opt-in local preview, off by default. Simulated passes extend from max(now, expiration). The trial uses fixed 14-day UTC windows and counts elapsed foreground playback, not the video seek position. It is not anti-tamper or shared between devices. With preview enabled, voice packs may be unlocked for testing, downloaded and selected locally; no payment or server entitlement is created. Keep this preview out of production builds when enabling real billing. `/api/purchases/verify` is an explicit 503 placeholder that never changes entitlements.
