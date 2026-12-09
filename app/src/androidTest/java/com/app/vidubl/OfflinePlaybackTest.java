@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 import android.content.Context;
 import android.content.Intent;
@@ -12,10 +12,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class OfflinePlaybackTest {
-    @Test public void changesLanguageAndPlaysBundledSample() throws Exception {
+    @Test public void changesLanguageAndShowsDownloadOnlyVoice() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         UiDevice device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
-        context.getSharedPreferences("vodub", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("vidubl", Context.MODE_PRIVATE).edit().clear().commit();
         Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(launch);
         UiObject2 settings = device.wait(Until.findObject(By.desc("Settings")), 15000);
@@ -26,26 +26,18 @@ public class OfflinePlaybackTest {
         assertNotNull("Persian settings after switching", device.wait(Until.findObject(By.text("زبان برنامه")), 5000));
         device.findObject(By.text("English")).click();
         assertNotNull("English settings after switching back", device.wait(Until.findObject(By.text("Language")), 5000));
-        UiObject2 preview = null;
-        for (int i = 0; i < 5 && preview == null; i++) {
-            preview = device.wait(Until.findObject(By.text("Play voice sample")), 1000);
-            if (preview == null) device.swipe(device.getDisplayWidth()/2, device.getDisplayHeight()*4/5,
+        UiObject2 models = null;
+        for (int i = 0; i < 5 && models == null; i++) {
+            models = device.wait(Until.findObject(By.text("Voice models")), 1000);
+            if (models == null) device.swipe(device.getDisplayWidth()/2, device.getDisplayHeight()*4/5,
                 device.getDisplayWidth()/2, device.getDisplayHeight()/3, 22);
         }
-        assertNotNull("Preview button", preview);
-        preview.click();
-        boolean played = false;
-        long deadline = SystemClock.elapsedRealtime() + 80000;
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (device.hasObject(By.text("Playing sample…")) || device.hasObject(By.text("Installed and ready offline"))) {
-                played = true;
-                break;
-            }
-            SystemClock.sleep(150);
-        }
-        assertTrue("Bundled model synthesized audio and AudioTrack started", played);
-        assertTrue("Integrity-checked model is installed in private storage", Models.ready(context));
+        assertNotNull("Voice catalog button", models);
+        models.click();
+        assertNotNull(device.wait(Until.findObject(By.text("Download voice")), 5000));
+        assertFalse("Voice is not bundled on a fresh install", Models.ready(context, VoiceModel.GANJI));
     }
+
     @Test public void opensLocalMovieWithKeyboardAndMouse() throws Exception {
         runPlaybackInputTest(false);
     }
@@ -58,7 +50,7 @@ public class OfflinePlaybackTest {
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         Context context = instrumentation.getTargetContext();
         UiDevice device = UiDevice.getInstance(instrumentation);
-        context.getSharedPreferences("vodub", Context.MODE_PRIVATE).edit().putString("language", "en").commit();
+        context.getSharedPreferences("vidubl", Context.MODE_PRIVATE).edit().putString("language", "en").commit();
         context.startActivity(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         assertNotNull(device.wait(Until.findObject(By.desc("Settings")), 15000));
         // Exercise both layouts even when the CI device is a phone image. The actual TV

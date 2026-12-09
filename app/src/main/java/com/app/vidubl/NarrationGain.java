@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 /** Voice-only PCM gain with a soft limiter for peaks above the clipping threshold. */
 final class NarrationGain {

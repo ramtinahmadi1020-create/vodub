@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;

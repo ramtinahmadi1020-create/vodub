@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 import static org.junit.Assert.assertEquals;
 import org.junit.Test;

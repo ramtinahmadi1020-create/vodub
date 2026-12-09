@@ -12,7 +12,6 @@ if ! check "$p" 2>/dev/null; then
   mv "$p.tmp" "$p"
 fi
 
-bash scripts/fetch-voice.sh
 
 # Report compiler/lint diagnostics in GitHub Checks if the runner logs are inaccessible.
 if [[ "${GITHUB_ACTIONS:-}" == true && -n "${GITHUB_PATH:-}" ]]; then
@@ -35,15 +34,6 @@ else
   case " $* " in
     *' assembleDebug '*)
       bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?"
-      if ! bash scripts/test-bundled-voice.sh > "$log" 2>&1; then
-        tail -80 "$log"
-        message=$(tail -c 3300 "$log")
-        message=${message//%/%25}
-        message=${message//$'\n'/%0A}
-        printf '::error title=Bundled Persian synthesis::%s\n' "$message"
-        exit 1
-      fi
-      cat "$log"
       for device in phone tv; do
       bash scripts/test-android.sh "$real_gradle" "$device" > "$log" 2>&1
       smoke_result=$?

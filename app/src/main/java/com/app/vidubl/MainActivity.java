@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 import android.Manifest;
 import android.app.*;
@@ -37,6 +37,8 @@ public final class MainActivity extends Activity implements Speech.Host {
     private static final float DEFAULT_DUCK_VOLUME = 0.35f;
     private static final int BG=0xff101114, CARD=0xff1e2025, FG=0xfff4f4f5, MUTED=0xffb2b4bf;
     private final Handler ui=new Handler(Looper.getMainLooper());
+    private boolean voiceBusy;
+    private VoiceModel playbackVoice = VoiceModel.GANJI;
     private final ExecutorService files=Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
     private LinearLayout root;
@@ -64,16 +66,25 @@ public final class MainActivity extends Activity implements Speech.Host {
     private volatile long lastVideoFrameAt;
     private int recoveryCount;
     private boolean foreground;
+    private boolean authenticated;
+    private long cloudExpiryElapsed;
+    private final java.util.Set<String> ownedVoices = new java.util.HashSet<>();
+    private boolean authBusy;
+    private Intent pendingVideoIntent;
     private boolean lastFailureReported;
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        prefs=getSharedPreferences("vodub",MODE_PRIVATE);
+        prefs=getSharedPreferences("vidubl",MODE_PRIVATE);
         UiModeManager mode = getSystemService(UiModeManager.class);
         tvMode = (mode != null && mode.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION)
             || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
         speech=new Speech(this,ui,this);
-        if (!openIntentVideo(getIntent())) showLibrary();
+        try { playbackVoice = VoiceModel.valueOf(prefs.getString("playbackVoice", "GANJI")); }
+        catch (IllegalArgumentException ignored) { playbackVoice = VoiceModel.GANJI; }
+        speech.select(voiceAllowed(playbackVoice) ? playbackVoice : VoiceModel.GANJI);
+        if (BuildConfig.CLOUD_LOGIN_REQUIRED) checkCloudVersion(getIntent());
+        else if (!openIntentVideo(getIntent())) showLibrary();
         speech.warm();
     }
     private int d(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
@@ -99,19 +110,342 @@ public final class MainActivity extends Activity implements Speech.Host {
     private void startScreen(String name,String title){
         setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(persian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(tvMode ? 36 : 16),d(tvMode ? 24 : 12),d(tvMode ? 36 : 16),d(tvMode ? 24 : 6));setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);top.setGravity(Gravity.CENTER_VERTICAL);
-        if(!name.equals("library"))top.addView(button("Back", name.equals("settings") ? this::leaveSettings : this::showLibrary));
+        if(!name.equals("library") && !name.equals("login") && !name.equals("guest") && !name.equals("update"))top.addView(button("Back", name.equals("film") ? this::showFilms : name.equals("settings") ? this::leaveSettings : name.equals("voices") ? (authenticated ? this::showProfile : this::showSettings) : name.equals("subscriptions") && authenticated ? this::showProfile : this::showLibrary));
         TextView heading=text(title,23,FG);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setGravity(Gravity.CENTER);
         top.addView(heading,new LinearLayout.LayoutParams(0,d(52),1));
-        if(name.equals("library")){Button settings=button(tvMode ? "Settings" : "⚙",this::showSettings);settings.setContentDescription(tr("Settings"));top.addView(settings);}
+        if(name.equals("library")){Button settings=button(tvMode ? "Settings" : "⚙",this::showSettings);settings.setContentDescription(tr("Settings"));top.addView(button("Profile", this::showProfile));top.addView(settings);}
         add(root,top);
     }
     private LinearLayout scroll(){ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=column();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));return content;}
+    private long watchingSince = -1;
+    private final Runnable trialTick = this::updateTrial;
+    private final Runnable subscriptionTick = this::refreshSubscriptionClock;
+    private TextView subscriptionClock;
+    private android.widget.ProgressBar subscriptionProgress;
+
+    private boolean voiceAllowed(VoiceModel voice) {
+        return voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
+    }
+    private boolean previewEnabled() { return BuildConfig.DEBUG && prefs.getBoolean("commercePreview", false); }
+    private boolean accessActive(long now) { return (authenticated && SystemClock.elapsedRealtime() < cloudExpiryElapsed) || (previewEnabled() && prefs.getLong("previewExpiry", 0) > now); }
+    private long quotaLeft(long now) {
+        return PreviewAccess.remaining(prefs.getLong("previewWindow", -1) == PreviewAccess.window(now)
+            ? prefs.getLong("previewUsed", 0) : 0);
+    }
+    private void accountWatchTime() {
+        if (watchingSince < 0) return;
+        long elapsed = SystemClock.elapsedRealtime() - watchingSince;
+        watchingSince = -1;
+        long now = System.currentTimeMillis();
+        long used = PreviewAccess.QUOTA - quotaLeft(now);
+        prefs.edit().putLong("previewWindow", PreviewAccess.window(now))
+            .putLong("previewUsed", Math.min(PreviewAccess.QUOTA, used + elapsed)).apply();
+    }
+    private void updateTrial() {
+        ui.removeCallbacks(trialTick);
+        accountWatchTime();
+        if (!previewEnabled() || !foreground || player == null || !player.isPlaying()) return;
+        long now = System.currentTimeMillis();
+        if (!accessActive(now) && quotaLeft(now) == 0) {
+            showLibrary();
+            offerSubscription();
+            return;
+        }
+        if (!accessActive(now)) watchingSince = SystemClock.elapsedRealtime();
+        ui.postDelayed(trialTick, 1000);
+    }
+    private void offerSubscription() {
+        new AlertDialog.Builder(this).setMessage(tr("Preview watch time is exhausted."))
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Subscriptions"), (dialog, which) -> showSubscriptions()).show();
+    }
+    private void refreshSubscriptionClock() {
+        ui.removeCallbacks(subscriptionTick);
+        if (!foreground || !screen.equals("subscriptions") || subscriptionClock == null) return;
+        long now = System.currentTimeMillis();
+        long left = Math.max(0, prefs.getLong("previewExpiry", 0) - now);
+        long seconds = (left + 999) / 1000;
+        String count = formatDuration(seconds);
+        long elapsed = left == 0 ? 0 : Math.max(0, now - prefs.getLong("previewStart", now));
+        if (subscriptionProgress != null) subscriptionProgress.setProgress(left == 0 ? 0
+            : (int) (1000.0 * elapsed / (elapsed + (double) left)));
+        subscriptionClock.setText(left > 0 ? tr("Preview subscription active") + "\n" + tr("Time remaining") + ": " + count
+            + "\n" + tr("Time elapsed") + ": " + formatDuration(elapsed / 1000)
+            : tr("No preview subscription") + " · " + tr("Free viewing left") + ": " + (quotaLeft(now) / 1000) + " s");
+        ui.postDelayed(subscriptionTick, 1000);
+    }
+
+    private static String formatDuration(long seconds) {
+        return String.format(Locale.ROOT, "%dd %02d:%02d:%02d", seconds / 86400,
+            seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+    }
+
+    private boolean versionBlocked;
+    private boolean versionChecked;
+    private void checkCloudVersion(Intent intent) {
+        releasePlayer();
+        startScreen("update", "Vidubl");
+        add(root, text("Checking for updates…", 18, FG));
+        int stamp = generation;
+        files.execute(() -> {
+            try {
+                org.json.JSONObject policy = CloudSignIn.api("/api/update", null, null);
+                int minimum = policy.getInt("min_build");
+                String label = policy.getString("label");
+                ui.post(() -> {
+                    if (destroyed || generation != stamp) return;
+                    versionChecked = true;
+                    versionBlocked = minimum > 0 && (policy.optBoolean("exact") ? minimum != BuildConfig.VERSION_CODE : minimum > BuildConfig.VERSION_CODE);
+                    if (versionBlocked) {
+                        startScreen("update", "Vidubl");
+                        add(root, text(tr("Update required") + ": " + label, 18, FG));
+                        add(root, button("Retry", () -> checkCloudVersion(intent)));
+                    } else if (authenticated) showLibrary();
+                    else startAuthentication(intent);
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    if (destroyed || generation != stamp) return;
+                    startScreen("update", "Vidubl");
+                    add(root, text("Connect to the internet and try again.", 18, FG));
+                    add(root, button("Retry", () -> checkCloudVersion(intent)));
+                });
+            }
+        });
+    }
+
+    private void cloudError(Exception e) {
+        if (e instanceof CloudSignIn.ApiError) {
+            int status = ((CloudSignIn.ApiError)e).status;
+            if (status == 426) { checkCloudVersion(getIntent()); return; }
+            if (status == 401) { signOutCloud(); return; }
+            if (status == 400 || status == 404) { error("Invalid or expired code."); return; }
+        }
+        error("Online service unavailable. Check your internet connection and try again.");
+    }
+
+    private void checkCoupon() {
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setSingleLine(true);
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        new AlertDialog.Builder(this).setTitle(tr("Discount code")).setView(field)
+            .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Check"), (dialog, which) -> {
+                String code = field.getText().toString().trim();
+                String session = prefs.getString("cloudSession", null);
+                int stamp = generation;
+                files.execute(() -> {
+                    try {
+                        org.json.JSONObject offer = CloudSignIn.api("/api/coupons/redeem", session, "code=" + Uri.encode(code));
+                        long deadline = accountDeadline(offer);
+                        String details = offer.getString("sku") + " · " + formatDuration(Math.max(0, offer.getLong("expires") - offer.getLong("server_time")));
+                        ui.post(() -> {
+                            if (!destroyed && authenticated && java.util.Objects.equals(session, prefs.getString("cloudSession", null))) cloudExpiryElapsed = deadline;
+                            if (!destroyed && generation == stamp) {
+                                showProfile();
+                                new AlertDialog.Builder(this).setTitle(details)
+                                    .setMessage(tr("Gift subscription activated.")).setPositiveButton("OK", null).show();
+                            }
+                        });
+                    } catch (Exception e) { ui.post(() -> { if (!destroyed && generation == stamp) cloudError(e); }); }
+                });
+            }).show();
+    }
+
+    private final java.util.ArrayList<org.json.JSONObject> catalog = new java.util.ArrayList<>();
+    private final java.util.ArrayList<String> catalogTitles = new java.util.ArrayList<>();
+    private android.widget.ArrayAdapter<String> filmRows;
+    private android.widget.ArrayAdapter<String> genreRows;
+    private Button filmMore;
+    private int catalogRequest;
+    private long filmCursor;
+    private String filmSearch = "", filmGenre = "";
+
+    private void showFilms() {
+        if (!authenticated) { loginScreen("Sign in to use Vidubl."); return; }
+        releasePlayer();
+        startScreen("films", "Films");
+        android.widget.EditText query = new android.widget.EditText(this);
+        query.setHint(tr("Search films")); query.setSingleLine(true);
+        query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
+        add(root, query);
+        android.widget.Spinner genres = new android.widget.Spinner(this);
+        genreRows = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item);
+        genreRows.add(tr("All genres")); genres.setAdapter(genreRows); add(root, genres);
+        add(root, button("Search films", () -> {
+            filmSearch = query.getText().toString().trim();
+            filmGenre = genres.getSelectedItemPosition() > 0 ? String.valueOf(genres.getSelectedItem()) : "";
+            loadFilms(true);
+        }));
+        catalog.clear(); catalogTitles.clear(); filmSearch = ""; filmGenre = "";
+        android.widget.ListView list = new android.widget.ListView(this);
+        filmRows = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, catalogTitles);
+        list.setAdapter(filmRows);
+        list.setOnItemClickListener((parent, row, index, id) -> showFilm(catalog.get(index)));
+        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        filmMore = button("Load more", () -> loadFilms(false));
+        add(root, filmMore);
+        add(root, button("Home", this::showLibrary));
+        loadFilms(true);
+    }
+
+    private void loadFilms(boolean reset) {
+        if (reset) { catalog.clear(); catalogTitles.clear(); filmRows.notifyDataSetChanged(); filmCursor = 0; }
+        filmMore.setEnabled(false);
+        int stamp = generation, sequence = ++catalogRequest;
+        String path = "/api/films?after=" + filmCursor + "&genre=" + Uri.encode(filmGenre) + "&q=" + Uri.encode(filmSearch);
+        String session = prefs.getString("cloudSession", null);
+        files.execute(() -> {
+            try {
+                org.json.JSONObject page = CloudSignIn.api(path, session, null);
+                org.json.JSONArray titles = page.getJSONArray("films"), genres = page.getJSONArray("genres");
+                ui.post(() -> {
+                    if (destroyed || generation != stamp || sequence != catalogRequest) return;
+                    if (genreRows.getCount() == 1) for (int n = 0; n < genres.length(); n++) genreRows.add(genres.optString(n));
+                    for (int n = 0; n < titles.length(); n++) {
+                        org.json.JSONObject film = titles.optJSONObject(n);
+                        if (film != null) { catalog.add(film); catalogTitles.add(film.optString("title") + " · " + film.optString("genre") + ("episode".equals(film.optString("kind")) ? " · " + film.optString("series") + " #" + film.optInt("episode") : "")); }
+                    }
+                    filmRows.notifyDataSetChanged();
+                    filmCursor = page.optLong("next", 0);
+                    filmMore.setEnabled(filmCursor > 0);
+                });
+            } catch (Exception e) { ui.post(() -> {
+                if (!destroyed && generation == stamp && sequence == catalogRequest) { filmMore.setEnabled(true); cloudError(e); }
+            }); }
+        });
+    }
+
+    private void showFilm(org.json.JSONObject film) {
+        startScreen("film", film.optString("title"));
+        LinearLayout content = scroll();
+        add(content, text(film.optString("genre"), 16, MUTED));
+        if ("episode".equals(film.optString("kind"))) add(content, text(film.optString("series") + " #" + film.optInt("episode"), 18, FG));
+        add(content, text(film.optString("summary"), 18, FG));
+        add(content, button("Play", () -> {
+            Uri media = Uri.parse(film.optString("media"));
+            if (!"https".equals(media.getScheme())) { error("Invalid film link."); return; }
+            open(media, film.optString("title"), 0);
+        }));
+    }
+
+    private void showProfile() {
+        if (!authenticated) { loginScreen("Sign in to use Vidubl."); return; }
+        releasePlayer();
+        startScreen("profile", "Profile");
+        LinearLayout content = scroll();
+        TextView avatar = text("✓", 32, FG);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(panel(0xff25292e));
+        avatar.setHeight(d(72));
+        add(content, avatar);
+        add(content, text("Signed in with Google", 18, FG));
+        TextView giftStatus = text("Checking subscription…", 16, MUTED);
+        add(content, giftStatus);
+        refreshAccount(giftStatus);
+        add(content, button("Voice models", this::showVoices));
+        add(content, button("Subscriptions", this::showSubscriptions));
+        add(content, button("Discount code", this::checkCoupon));
+        add(content, button("Sign out", this::signOutCloud));
+    }
+
+    private static long accountDeadline(org.json.JSONObject account) throws org.json.JSONException {
+        return AccountAccess.deadline(SystemClock.elapsedRealtime(), account.getLong("server_time"), account.getLong("expires"));
+    }
+
+    private void refreshAccount(TextView status) {
+        String session = prefs.getString("cloudSession", null);
+        if (!CloudSignIn.token(session)) return;
+        int stamp = generation;
+        files.execute(() -> {
+            try {
+                org.json.JSONObject account = CloudSignIn.api("/api/profile", session, null);
+                long deadline = accountDeadline(account);
+                org.json.JSONArray items = account.getJSONArray("voices");
+                ui.post(() -> {
+                    if (destroyed || !authenticated || !session.equals(prefs.getString("cloudSession", null))) return;
+                    java.util.Set<String> before = new java.util.HashSet<>(ownedVoices);
+                    applyAccount(deadline, items);
+                    if (screen.equals("voices") && !before.equals(ownedVoices) && !voiceBusy) showVoices();
+                    if (status != null && generation == stamp) {
+                        long left = Math.max(0, deadline - SystemClock.elapsedRealtime()) / 1000;
+                        status.setText(left > 0 ? tr("Time remaining") + ": " + formatDuration(left) : tr("No active gift subscription"));
+                    }
+                });
+            } catch (Exception e) { ui.post(() -> {
+                if (destroyed || !authenticated || !session.equals(prefs.getString("cloudSession", null))) return;
+                if (e instanceof CloudSignIn.ApiError) {
+                    int code = ((CloudSignIn.ApiError)e).status;
+                    if (code == 401 || code == 426) { cloudError(e); return; }
+                }
+                if (status != null && generation == stamp) status.setText(tr("Subscription status unavailable"));
+            }); }
+        });
+    }
+
+    private void applyAccount(long deadline, org.json.JSONArray items) {
+        cloudExpiryElapsed = deadline;
+        ownedVoices.clear();
+        for (int i = 0; i < items.length(); i++) ownedVoices.add(items.optString(i));
+    }
+
+    private void showSubscriptions() {
+        releasePlayer();
+        startScreen("subscriptions", "Subscriptions");
+        LinearLayout list = scroll();
+        String installer = null;
+        try {
+            installer = Build.VERSION.SDK_INT >= 30
+                ? getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName()
+                : getPackageManager().getInstallerPackageName(getPackageName());
+        } catch (PackageManager.NameNotFoundException | SecurityException ignored) { }
+        BillingCatalog.Store store = BillingCatalog.storeForInstaller(installer, tvMode);
+        if (store == BillingCatalog.Store.PHONE_ONLY) {
+            add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 18, FG));
+            return;
+        }
+        add(list, text(store == BillingCatalog.Store.UNSUPPORTED ? "Install from Myket to purchase." :
+            (store == BillingCatalog.Store.MYKET ? "Myket" : "Cafe Bazaar"), 18, FG));
+        add(list, text("Purchases are not enabled yet.", 15, MUTED));
+        if (!BuildConfig.DEBUG) return;
+        toggle(list, "Enable local commerce preview", "commercePreview", false);
+        add(list, text("Preview only: no payment is collected.", 15, MUTED));
+        subscriptionClock = text("No preview subscription", 18, FG);
+        add(list, subscriptionClock);
+        subscriptionProgress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        subscriptionProgress.setMax(1000);
+        add(list, subscriptionProgress);
+        refreshSubscriptionClock();
+        for (BillingCatalog.Pass pass : BillingCatalog.Pass.values()) {
+            String summary = persian()
+                ? String.format(new Locale("fa"), "%d ماه · %,d تومان", pass.months, pass.toman)
+                : String.format(Locale.ENGLISH, "%d %s · %,d toman", pass.months, pass.months == 1 ? "month" : "months", pass.toman);
+            add(list, text(summary, 18, FG));
+            add(list, button("Preview purchase or renewal", () -> {
+                if (!previewEnabled()) { error("Enable local commerce preview"); return; }
+                new AlertDialog.Builder(this).setMessage(tr("Preview only: no payment is collected."))
+                    .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Simulate"), (dialog, which) -> {
+                        long now = System.currentTimeMillis();
+                        long expiry = prefs.getLong("previewExpiry", 0);
+                        long start = expiry > now ? prefs.getLong("previewStart", now) : now;
+                        prefs.edit().putLong("previewStart", start)
+                            .putLong("previewExpiry", PreviewAccess.extend(now, expiry, pass.months)).apply();
+                        refreshSubscriptionClock();
+                    }).show();
+            }));
+        }
+    }
+
     private void showLibrary() {
         releasePlayer();
-        startScreen("library", "VoDub");
+        startScreen("library", "Vidubl");
         add(root, text("Local videos · Persian subtitles · Offline narration", 14, MUTED));
-        Button open = button("Open video file", () -> pick(VIDEO, "video/*"));
+        Button open = button("Open video file", () -> {
+            long now = System.currentTimeMillis();
+            if (previewEnabled() && !accessActive(now) && quotaLeft(now) == 0) offerSubscription();
+            else pick(VIDEO, "video/*");
+        });
         add(root, open);
+        if (authenticated) add(root, button("Films", this::showFilms));
         if (tvMode) {
             add(root, button("Browse TV videos", this::browseTvVideos));
             add(root, text("Use the remote arrows and OK to select. Press Back to return.", 16, MUTED));
@@ -135,7 +469,110 @@ public final class MainActivity extends Activity implements Speech.Host {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (!openIntentVideo(intent)) showLibrary();
+        if (BuildConfig.CLOUD_LOGIN_REQUIRED && (versionBlocked || "update".equals(screen))) checkCloudVersion(intent);
+        else if (BuildConfig.CLOUD_LOGIN_REQUIRED && (isAuthReturn(intent) || !authenticated)) startAuthentication(intent);
+        else if (!openIntentVideo(intent)) showLibrary();
+    }
+
+    private void signOutCloud() {
+        String session = prefs.getString("cloudSession", null);
+        prefs.edit().remove("cloudSession").remove("oauthVerifier").apply();
+        authenticated = false;
+        cloudExpiryElapsed = 0;
+        ownedVoices.clear();
+        speech.select(VoiceModel.GANJI);
+        pendingVideoIntent = null;
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        releasePlayer();
+        loginScreen("Sign in to use Vidubl.");
+        if (CloudSignIn.token(session)) files.execute(() -> {
+            try { CloudSignIn.revoke(session); }
+            catch (IOException ignored) { /* Local sign-out still takes effect. */ }
+        });
+    }
+
+    private boolean isAuthReturn(Intent value) {
+        Uri uri = value == null ? null : value.getData();
+        return uri != null && "vodub-auth".equals(uri.getScheme()) && "login".equals(uri.getHost()) && "/return".equals(uri.getPath());
+    }
+
+    private AlertDialog loginDialog;
+
+    private void loginScreen(String message) {
+        if (loginDialog != null) { loginDialog.dismiss(); loginDialog = null; }
+        if (authBusy) {
+            startScreen("login", "Vidubl");
+            add(root, text(message, 16, FG));
+            return;
+        }
+        showGuestHome();
+        loginDialog = new AlertDialog.Builder(this)
+            .setTitle(tr("Profile"))
+            .setMessage(tr(message))
+            .setPositiveButton(tr("Sign in with Google"), (dialog, which) -> beginGoogleSignIn())
+            .setNegativeButton(tr("Close"), null)
+            .create();
+        loginDialog.show();
+    }
+
+    private void showGuestHome() {
+        startScreen("guest", "Vidubl");
+        add(root, button("Profile", this::showProfile));
+        add(root, button("Open video file", () -> loginScreen("Sign in to use Vidubl.")));
+    }
+
+    private void beginGoogleSignIn() {
+        String verifier = CloudSignIn.verifier();
+        prefs.edit().putString("oauthVerifier", verifier).apply();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(CloudSignIn.ORIGIN + "/auth/google?android_challenge=" + CloudSignIn.challenge(verifier))));
+        } catch (ActivityNotFoundException e) { error("No browser is available for Google sign-in."); }
+    }
+
+    private void startAuthentication(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data != null && Intent.ACTION_VIEW.equals(intent.getAction())
+                && ("content".equals(data.getScheme()) || "file".equals(data.getScheme()))) {
+            pendingVideoIntent = intent;
+        }
+        if (authBusy || versionBlocked || "update".equals(screen) && !versionChecked) return;
+        if (authenticated && isAuthReturn(intent)) return;
+        boolean returning = isAuthReturn(intent);
+        String code = returning ? intent.getData().getQueryParameter("code") : null;
+        String verifier = prefs.getString("oauthVerifier", null);
+        String saved = prefs.getString("cloudSession", null);
+        boolean exchange = returning && CloudSignIn.token(code) && CloudSignIn.token(verifier);
+        if (returning && !exchange) { loginScreen("Sign-in expired. Start again."); return; }
+        if (!exchange && !CloudSignIn.token(saved)) { loginScreen("Sign in to use Vidubl."); return; }
+        authBusy = true;
+        loginScreen("Checking sign-in…");
+        files.execute(() -> {
+            String result = null;
+            boolean unavailable = false;
+            try {
+                if (exchange) result = CloudSignIn.exchange(code, verifier);
+                else if (CloudSignIn.active(saved)) result = saved;
+            } catch (Exception e) { unavailable = true; }
+            String session = result;
+            boolean failed = unavailable;
+            ui.post(() -> {
+                authBusy = false;
+                if (destroyed) return;
+                if (session != null) {
+                    prefs.edit().putString("cloudSession", session).remove("oauthVerifier").apply();
+                    authenticated = true;
+                    refreshAccount(null);
+                    Intent video = pendingVideoIntent;
+                    pendingVideoIntent = null;
+                    setIntent(new Intent(Intent.ACTION_MAIN));
+                    if (!openIntentVideo(video)) showLibrary();
+                } else {
+                    if (!failed) prefs.edit().remove("cloudSession").apply();
+                    loginScreen(exchange ? "Sign-in expired or failed. Start again." : failed ? "Sign-in could not be checked. Connect to the internet and try again." : "Sign in to use Vidubl.");
+                    if (failed && !exchange) add(root, button("Retry sign-in check", () -> startAuthentication(intent)));
+                }
+            });
+        });
     }
 
     private boolean openIntentVideo(Intent intent) {
@@ -166,7 +603,7 @@ public final class MainActivity extends Activity implements Speech.Host {
                     entries.add(ContentUris.withAppendedId(base, cursor.getLong(0)));
                     titles.add(cursor.getString(1));
                 }
-            } catch (RuntimeException e) { android.util.Log.w("VoDub", "TV media query failed", e); }
+            } catch (RuntimeException e) { android.util.Log.w("Vidubl", "TV media query failed", e); }
             ui.post(() -> {
                 if (destroyed || generation != ticket) return;
                 list.removeAllViews();
@@ -231,6 +668,18 @@ public final class MainActivity extends Activity implements Speech.Host {
 
     private void open(Uri uri, String title, long position, int attempt, boolean autoplay) {
         releasePlayer();
+        if (versionBlocked) { checkCloudVersion(getIntent()); return; }
+        if (BuildConfig.CLOUD_LOGIN_REQUIRED && !authenticated) {
+            startAuthentication(getIntent());
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (previewEnabled() && !accessActive(now) && quotaLeft(now) == 0) {
+            showLibrary();
+            offerSubscription();
+            return;
+        }
+        speech.select(voiceAllowed(playbackVoice) ? playbackVoice : VoiceModel.GANJI);
         recoveryCount = attempt;
         lastFailureReported = false;
         recoveryPosition = position;
@@ -324,7 +773,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         File sub=new File(new File(getFilesDir(),"subtitles"),key(uri));String mime=prefs.getString("mime:"+key(uri),null);
         boolean imported=sub.isFile()&&mime!=null;
         MediaItem.Builder item=new MediaItem.Builder().setUri(uri);
-        if(imported)item.setSubtitleConfigurations(Collections.singletonList(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(sub)).setMimeType(mime).setLanguage("fa").setLabel("VoDub import").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
+        if(imported)item.setSubtitleConfigurations(Collections.singletonList(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(sub)).setMimeType(mime).setLanguage("fa").setLabel("Vidubl import").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredTextLanguages("fa","fas","per","pes","und").setSelectUndeterminedTextLanguage(true).build());
         player.addListener(new Player.Listener(){
             public void onCues(CueGroup group){cues=group;syncSpeech();}
@@ -336,7 +785,12 @@ public final class MainActivity extends Activity implements Speech.Host {
                     && (state == Player.STATE_READY || state == Player.STATE_BUFFERING));
             }
 
-            @Override public void onIsPlayingChanged(boolean playing) { if (playing) syncSpeech(); }
+            @Override public void onIsPlayingChanged(boolean playing) {
+                if (current != player) return;
+                ui.removeCallbacks(trialTick);
+                accountWatchTime();
+                if (playing) { syncSpeech(); ui.post(trialTick); }
+            }
             @Override public void onPlayWhenReadyChanged(boolean playing, int reason) {
                 if (!playing) { speech.stop(); lastCueTime=Long.MIN_VALUE; }
             }
@@ -348,7 +802,7 @@ public final class MainActivity extends Activity implements Speech.Host {
                 if(player==null)return;Tracks.Group best=null;int index=-1,score=-1;
                 for(Tracks.Group g:tracks.getGroups())if(g.getType()==C.TRACK_TYPE_TEXT)for(int i=0;i<g.length;i++)if(g.isTrackSupported(i)){
                     Format f=g.getTrackFormat(i);String lang=f.language==null?"":f.language.toLowerCase(Locale.ROOT);
-                    int rank="VoDub import".equals(f.label)?4:(lang.equals("fa")||lang.startsWith("fa-")||lang.equals("fas")||lang.equals("per")||lang.equals("pes"))?3:(lang.isEmpty()||lang.equals("und"))?2:1;
+                    int rank="Vidubl import".equals(f.label)?4:(lang.equals("fa")||lang.startsWith("fa-")||lang.equals("fas")||lang.equals("per")||lang.equals("pes"))?3:(lang.isEmpty()||lang.equals("und"))?2:1;
                     if(rank>score){best=g;index=i;score=rank;}
                 }
                 if(best==null){status.setText(tr("No supported subtitle track. Import one from the video menu."));return;}
@@ -523,12 +977,15 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
     @Override public void duck(boolean on) {
         if (player != null) player.setVolume((on ? prefs.getFloat("duck", DEFAULT_DUCK_VOLUME) : 1f) * prefs.getFloat("movieVolume", DEFAULT_MOVIE_VOLUME));
-        if (modelStatus != null && screen.equals("settings")) {
+        if (modelStatus != null && screen.equals("voices")) {
             modelStatus.setText(tr(on ? "Playing sample…" : "Installed and ready offline"));
         }
     }
     @Override public void error(String message){if(!destroyed){if(modelStatus!=null)modelStatus.setText(tr(message));Toast.makeText(this,tr(message),Toast.LENGTH_SHORT).show();}}
     private void releasePlayer(){
+        accountWatchTime();
+        ui.removeCallbacks(trialTick);
+        ui.removeCallbacks(subscriptionTick);
         ui.removeCallbacks(healthTick);
         ui.removeCallbacks(commitSeek);
         seeks.consume();
@@ -584,21 +1041,112 @@ public final class MainActivity extends Activity implements Speech.Host {
         slider(content, "Narration volume", "narrationGainV2", 0, NarrationGain.MAX, DEFAULT_NARRATION_VOLUME);
         slider(content, "Movie volume", "movieVolume", 0, 1, DEFAULT_MOVIE_VOLUME);
         slider(content, "Movie volume during narration", "duck", 0, 1, DEFAULT_DUCK_VOLUME);
-        add(content, text("Offline Persian voice", 21, FG));
-        modelStatus = text("Piper Ganji is included. No internet or separate download is needed.", 14, MUTED);
-        add(content, modelStatus);
-        add(content, button("Play voice sample", () -> {
-            modelStatus.setText(tr("Generating sample…"));
-            speech.preview(SubtitleFiles.speech("سلام! حالت چطوره؟ امروز هوا خیلی خوبه… بریم قدم بزنیم؟"),
-                prefs.getFloat("speed", DEFAULT_NARRATION_SPEED),
-                Math.max(0.4f, prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME)));
-        }));
+        if (!BuildConfig.CLOUD_LOGIN_REQUIRED) add(content, button("Voice models", this::showVoices));
         View spacing = new View(this);
         content.addView(spacing, new LinearLayout.LayoutParams(-1, d(16), 1));
         TextView credit = text("Developer: Ramtin Ahmadi", 13, MUTED);
         credit.setTextDirection(View.TEXT_DIRECTION_LTR);
         credit.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         add(content, credit);
+    }
+
+    private void showVoices() {
+        speech.stop();
+        startScreen("voices", "Voice models");
+        LinearLayout list = scroll();
+        modelStatus = text(voiceBusy ? "Preparing voice…" : "Download a voice once to use it offline.", 14, MUTED);
+        add(list, modelStatus);
+        for (VoiceModel voice : VoiceModel.values()) {
+            add(list, text(voice.title + " · " + String.format(Locale.ROOT, "%.1f MB", voice.bytes / 1_000_000f), 18, FG));
+            boolean installed = Models.ready(this, voice);
+            if (voice.isCompactVariant()) add(list, text("Smaller edition of the same voice", 14, MUTED));
+            if (!voiceAllowed(voice)) {
+                if (!voiceBusy) {
+                    add(list, button("Play voice sample", () -> requestVoiceSample(voice)));
+                    if (installed) add(list, button("Remove sample download", () -> changeVoice(voice, false)));
+                }
+                add(list, text(tr("Purchase pending store setup") + " · 10,000 " + tr("toman"), 14, MUTED));
+                if (tvMode) add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 14, MUTED));
+                if (BuildConfig.DEBUG && !tvMode) add(list, button("Preview model purchase", () -> {
+                    if (!previewEnabled()) { error("Enable local commerce preview"); return; }
+                    new AlertDialog.Builder(this).setTitle(voice.title)
+                        .setMessage(tr("Preview only: no payment is collected."))
+                        .setNegativeButton(tr("Cancel"), null)
+                        .setPositiveButton(tr("Simulate"), (dialog, which) -> {
+                            prefs.edit().putBoolean("previewVoice:" + voice.sku, true).apply();
+                            showVoices();
+                        }).show();
+                }));
+                continue;
+            }
+            add(list, text(voice.isFree() ? (installed ? "Default voice · Installed" : "Default voice · Free")
+                : (installed ? "Voice installed" : "Voice available to download"), 14, MUTED));
+            if (voiceBusy) continue;
+            if (installed) {
+                if (playbackVoice != voice) add(list, button("Use this voice", () -> {
+                    playbackVoice = voice;
+                    prefs.edit().putString("playbackVoice", voice.name()).apply();
+                    speech.select(voice);
+                    showVoices();
+                }));
+                add(list, button("Play voice sample", () -> requestVoiceSample(voice)));
+                add(list, button("Remove voice", () -> changeVoice(voice, false)));
+            } else add(list, button("Download voice", () -> changeVoice(voice, true)));
+        }
+    }
+
+    private void requestVoiceSample(VoiceModel voice) {
+        if (voiceBusy) return;
+        if (Models.ready(this, voice)) { playFixedVoiceSample(voice); return; }
+        new AlertDialog.Builder(this).setTitle(voice.title)
+            .setMessage(tr("Download this model to hear a free sample. This does not unlock narration.")
+                + "\n" + String.format(Locale.ROOT, "%.1f MB", voice.bytes / 1_000_000f))
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Download and play sample"), (dialog, which) -> changeVoice(voice, true, true)).show();
+    }
+
+    private void playFixedVoiceSample(VoiceModel voice) {
+        if (!screen.equals("voices") || !Models.ready(this, voice)) return;
+        speech.select(voice);
+        modelStatus.setText(tr("Generating sample…"));
+        speech.preview(SubtitleFiles.speech("سلام! این یک نمونه از صدای گویندهٔ فارسی است."),
+            prefs.getFloat("speed", DEFAULT_NARRATION_SPEED),
+            Math.max(0.4f, prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME)));
+    }
+
+    private void changeVoice(VoiceModel voice, boolean install) {
+        changeVoice(voice, install, false);
+    }
+
+    private void changeVoice(VoiceModel voice, boolean install, boolean sampleOnly) {
+        if (voiceBusy || (install && !sampleOnly && !voiceAllowed(voice))) return;
+        voiceBusy = true;
+        speech.unload();
+        showVoices();
+        Context app = getApplicationContext();
+        boolean allowModelDownload = sampleOnly || voiceAllowed(voice);
+        files.execute(() -> {
+            boolean success = false;
+            try {
+                if (install) Models.install(app, voice, allowModelDownload);
+                else {
+                    File dir = Models.root(app, voice);
+                    Models.delete(dir);
+                    if (dir.exists()) throw new IOException("Voice removal failed");
+                }
+                success = true;
+            } catch (IOException | RuntimeException e) { android.util.Log.w("Vidubl", "Voice operation failed", e); }
+            boolean done = success;
+            ui.post(() -> {
+                voiceBusy = false;
+                if (destroyed) return;
+                if (screen.equals("voices")) {
+                    showVoices();
+                    if (done && sampleOnly) playFixedVoiceSample(voice);
+                }
+                if (!done) error("Voice operation failed. Check the connection and available storage.");
+            });
+        });
     }
 
     private boolean persian() { return "fa".equals(prefs.getString("language", "en")); }
@@ -640,6 +1188,8 @@ public final class MainActivity extends Activity implements Speech.Host {
     @Override protected void onStart() {
         super.onStart();
         foreground = true;
+        if (authenticated) refreshAccount(null);
+        refreshSubscriptionClock();
         if (player != null) {
             resetHealthClock(player.getCurrentPosition());
             ui.removeCallbacks(healthTick);
@@ -648,6 +1198,9 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
 
     @Override protected void onStop() {
+        accountWatchTime();
+        ui.removeCallbacks(trialTick);
+        ui.removeCallbacks(subscriptionTick);
         foreground = false;
         ui.removeCallbacks(healthTick);
         ui.removeCallbacks(commitSeek);
@@ -665,8 +1218,13 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
 
     @Override public void onBackPressed() {
-        if (screen.equals("settings")) leaveSettings();
-        else if (screen.equals("tv-videos")) showLibrary();
+        if (screen.equals("film")) showFilms();
+        else if (screen.equals("films")) showLibrary();
+        else if (screen.equals("subscriptions") && authenticated) showProfile();
+        else if (screen.equals("profile")) showLibrary();
+        else if (screen.equals("settings")) leaveSettings();
+        else if (screen.equals("voices")) { if (authenticated) showProfile(); else showSettings(); }
+        else if (screen.equals("tv-videos") || screen.equals("subscriptions")) showLibrary();
         else if (screen.equals("player")) {
             if (tvMode && playerView != null && playerView.isControllerFullyVisible()) {
                 playerView.hideController();
@@ -675,5 +1233,5 @@ public final class MainActivity extends Activity implements Speech.Host {
         }
         else super.onBackPressed();
     }
-    @Override protected void onDestroy(){destroyed=true;releasePlayer();speech.close();files.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(loginDialog!=null)loginDialog.dismiss();releasePlayer();speech.close();files.shutdownNow();super.onDestroy();}
 }

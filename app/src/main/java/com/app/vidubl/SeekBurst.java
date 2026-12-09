@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 /** Accumulates rapid seek input without submitting every intermediate decoder flush. */
 final class SeekBurst {

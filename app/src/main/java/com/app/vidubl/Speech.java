@@ -1,4 +1,4 @@
-package com.vodub.app;
+package com.app.vidubl;
 
 import android.content.Context;
 import android.media.AudioAttributes;
@@ -27,7 +27,8 @@ final class Speech {
     private final Handler main;
     private final Host host;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private boolean warmed;
+    private VoiceModel selected = VoiceModel.GANJI;
+    private VoiceModel loaded;
     private OfflineTts engine; // Only the worker may access the native handle.
     private AudioTrack audio;
     private Future<?> job;
@@ -63,19 +64,25 @@ final class Speech {
         releaseAudio();
     }
 
+    void select(VoiceModel voice) {
+        if (selected == voice) return;
+        stop();
+        selected = voice;
+    }
+
     void warm() {
-        if (closed || warmed) return;
-        warmed = true;
+        VoiceModel voice = selected;
+        if (closed || !Models.ready(context, voice)) return;
         worker.execute(() -> {
-            try { load(); }
-            catch (RuntimeException | LinkageError e) { Log.w("VoDubSpeech", "Model warm-up failed", e); }
+            try { load(voice); }
+            catch (RuntimeException | LinkageError e) { Log.w("VidublSpeech", "Model warm-up failed", e); }
         });
     }
 
     void clearPending() { pending = null; }
 
     void narrate(String text, float speed, float volume) {
-        if (closed || text.isEmpty() || volume <= 0) return;
+        if (closed || !Models.ready(context, selected) || text.isEmpty() || volume <= 0) return;
         Request cue = new Request(text, speed, volume, SystemClock.elapsedRealtime() + MAX_CUE_WAIT_MS);
         if (active) pending = cue;
         else start(cue);
@@ -91,11 +98,11 @@ final class Speech {
         worker.execute(this::freeEngine);
     }
 
-    private void load() {
-        if (engine != null) return;
-        try { Models.install(context); }
-        catch (java.io.IOException e) { throw new java.io.UncheckedIOException("Bundled voice could not be prepared", e); }
-        File dir = Models.root(context);
+    private void load(VoiceModel voice) {
+        if (!Models.ready(context, voice)) throw new IllegalStateException("Voice is not installed");
+        if (engine != null && loaded == voice) return;
+        freeEngine();
+        File dir = Models.root(context, voice);
         File model = Models.model(dir);
         if (model == null) throw new IllegalStateException("Persian model is missing");
         OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
@@ -109,14 +116,16 @@ final class Speech {
         config.setModel(modelConfig);
         config.setSilenceScale(0.7f);
         engine = new OfflineTts(null, config);
+        loaded = voice;
     }
 
     private void start(Request request) {
         long token = ++serial;
         active = true;
+        VoiceModel voice = selected;
         job = worker.submit(() -> {
             try {
-                load();
+                load(voice);
                 byte[] pcm = synthesize(request);
                 int rate = engine.sampleRate();
                 main.post(() -> {
@@ -125,7 +134,7 @@ final class Speech {
                     else play(pcm, rate, token);
                 });
             } catch (RuntimeException | LinkageError e) {
-                Log.e("VoDubSpeech", "Persian synthesis failed", e);
+                Log.e("VidublSpeech", "Persian synthesis failed", e);
                 main.post(() -> fail(token, "Couldn't generate Persian audio. Check your free storage and retry."));
             }
         });
@@ -177,7 +186,7 @@ final class Speech {
             long duration = frames * 1000L / rate;
             main.postDelayed(() -> checkDrain(token, frames, SystemClock.elapsedRealtime() + 3_000), duration);
         } catch (RuntimeException e) {
-            Log.e("VoDubSpeech", "Speech playback failed", e);
+            Log.e("VidublSpeech", "Speech playback failed", e);
             fail(token, "Couldn't play narration audio.");
         }
     }

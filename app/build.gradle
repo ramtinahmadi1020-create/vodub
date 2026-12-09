@@ -1,21 +1,26 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android {
-    namespace 'com.vodub.app'
+    namespace 'com.app.vidubl'
     compileSdk 35
+    buildFeatures { buildConfig true }
     defaultConfig {
-        applicationId 'com.vodub.player.v116'
+        applicationId 'com.app.vidubl'
         minSdk 26
+        buildConfigField "boolean", "CLOUD_LOGIN_REQUIRED", (project.findProperty("vidublCloudLogin") == "true" ? "true" : "false")
         targetSdk 34
-        versionCode 12
-        versionName '1.1.6'
+        versionCode 13
+        versionName '1.2.6'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/voice-assets'))
+    buildTypes {
+        release { buildConfigField "boolean", "CLOUD_LOGIN_REQUIRED", "true" }
+    }
     sourceSets.androidTest.assets.srcDir('src/test/resources')
-    androidResources { noCompress += 'bz2' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+    implementation 'ir.myket:billing:2.2'
+    implementation 'com.github.cafebazaar.Poolakey:poolakey:2.3.0'
     implementation 'androidx.media3:media3-exoplayer:1.6.1'
     implementation 'androidx.media3:media3-ui:1.6.1'
     implementation 'org.apache.commons:commons-compress:1.27.1'
