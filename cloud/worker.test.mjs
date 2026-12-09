@@ -115,3 +115,22 @@ test('catalog management requires admin, escapes titles, and deletes series only
   assert.equal((await worker.fetch(post(new URL(request('/').url).origin),config)).status,303);
   assert.deepEqual(deletes.map(s=>[s.sql,s.args]),[['DELETE FROM episodes WHERE series_id=?',[7]],['DELETE FROM series WHERE id=?',[7]]]);
 });
+
+test('profile reads the bearer account only and does not expose the Google identifier', async () => {
+  const DB = {prepare(sql) { return {bind: (...args) => ({
+    first: async () => {
+      if (sql.includes('release_policy')) return null;
+      if (sql.includes('FROM sessions')) return {google_sub:'session-account'};
+      assert.deepEqual(args,['session-account']); return {expires:2000000000};
+    },
+    all: async () => { assert.match(sql,/FROM voice_entitlements/); assert.deepEqual(args,['session-account']); return {results:[{sku:'vodub_voice_01'}]}; },
+  })}; }};
+  const config = {...env, DB};
+  assert.equal((await worker.fetch(request('/api/profile'),config)).status,401);
+  const result = await worker.fetch(request('/api/profile?google_sub=other-account',{headers:{Authorization:`Bearer ${'a'.repeat(64)}`}}),config);
+  assert.equal(result.status,200);
+  const body = await result.json();
+  assert.deepEqual(body.voices,['vodub_voice_01']);
+  assert.equal(body.expires,2000000000);
+  assert.deepEqual(Object.keys(body).sort(),['expires','server_time','voices']);
+});

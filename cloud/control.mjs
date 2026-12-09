@@ -23,13 +23,17 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
     return new URLSearchParams(body+decoder.decode());
   }
   if (method==='GET' && path==='/api/update') return json({...(await policy() || {min_build:0,label:''}), exact:true});
-  if (path==='/api/films' || path==='/api/coupons/check' || path==='/api/coupons/redeem' || path==='/api/entitlement') {
+  if (path==='/api/films' || path==='/api/coupons/check' || path==='/api/coupons/redeem' || path==='/api/entitlement' || path==='/api/profile') {
     const current=await policy(), build=request.headers.get('X-VoDub-Build');
     if (current?.min_build > 0 && (!numeric(build,1,2147483647) || +build!==current.min_build)) return json({error:'update_required',...current},426);
     const bearer = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
     const account = bearer && await Db.prepare('SELECT google_sub FROM sessions WHERE session_hash=? AND expires>?').bind(await hash(bearer[1]),now).first();
     if (!account) return json({error:'unauthorized'},401);
     const entitlement = () => Db.prepare('SELECT expires FROM entitlements WHERE google_sub=?').bind(account.google_sub).first();
+    if(path==='/api/profile' && method==='GET') {
+      const {results}=await Db.prepare('SELECT sku FROM voice_entitlements WHERE google_sub=? ORDER BY sku LIMIT 100').bind(account.google_sub).all();
+      return json({expires:(await entitlement())?.expires ?? 0, server_time:now, voices:results.map(row=>row.sku)});
+    }
     if(path==='/api/entitlement' && method==='GET') return json({expires:(await entitlement())?.expires ?? 0, server_time:now});
     if(path==='/api/coupons/redeem' && method==='POST') {
       const form=await fields(), code=form?.get('code')?.trim().toUpperCase();

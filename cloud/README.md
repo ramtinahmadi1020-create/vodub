@@ -56,3 +56,7 @@ Set `ADMIN_PASSWORD` as a Worker Secret (at least 24 characters, randomly genera
 - Admin login permits five attempts per IP per window. The fifth attempt starts a 30-minute cooldown. Consider an upstream access policy or rate limiter for distributed abuse. Admin cookies expire after 30 minutes.
 - Signed-in clients can fetch `GET /api/films?after=0&genre=&q=` with a bearer session and `X-VoDub-Build`. Use `next` as the next cursor, and reset it when filters change. Only publish links you have rights to distribute. CDN links are exposed to signed-in clients; no DRM or CDN signing is provided.
 - `POST /api/coupons/check` accepts `application/x-www-form-urlencoded` with `code` and requires a bearer session. It returns an eligible offer, but never consumes a use or activates an entitlement. Store-verified redemption and offline subscription validation are not implemented.
+
+### Account profile and voice ownership
+
+Apply `account-v3.sql` before deploying this bundle. `GET /api/profile` requires a valid Android bearer and returns subscription expiry, server time, and purchased voice SKUs for that Google subject only. It does not expose email, accept a client-supplied account ID, or grant voice ownership. Production writes must come from verified store fulfillment; `/api/purchases/verify` still refuses submissions. Uninstalling a downloaded model does not change the ownership table.

@@ -1569,7 +1569,7 @@ var constantMatch = (a, b) => {
   return diff === 0;
 };
 async function control(request, env, url, { hash: hash2, random: random2, cookie: cookie2, getCookie: getCookie2, response: response2 }) {
-  var _a3, _b3, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n;
+  var _a3, _b3, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p;
   const path = url.pathname, method = request.method;
   const now = Math.floor(Date.now() / 1e3);
   const Db = env.DB;
@@ -1596,25 +1596,29 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
     return new URLSearchParams(body + decoder2.decode());
   }
   if (method === "GET" && path === "/api/update") return json({ ...await policy() || { min_build: 0, label: "" }, exact: true });
-  if (path === "/api/films" || path === "/api/coupons/check" || path === "/api/coupons/redeem" || path === "/api/entitlement") {
+  if (path === "/api/films" || path === "/api/coupons/check" || path === "/api/coupons/redeem" || path === "/api/entitlement" || path === "/api/profile") {
     const current2 = await policy(), build = request.headers.get("X-VoDub-Build");
     if ((current2 == null ? void 0 : current2.min_build) > 0 && (!numeric(build, 1, 2147483647) || +build !== current2.min_build)) return json({ error: "update_required", ...current2 }, 426);
     const bearer = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("Authorization") || "");
     const account = bearer && await Db.prepare("SELECT google_sub FROM sessions WHERE session_hash=? AND expires>?").bind(await hash2(bearer[1]), now).first();
     if (!account) return json({ error: "unauthorized" }, 401);
     const entitlement = () => Db.prepare("SELECT expires FROM entitlements WHERE google_sub=?").bind(account.google_sub).first();
-    if (path === "/api/entitlement" && method === "GET") return json({ expires: (_b3 = (_a3 = await entitlement()) == null ? void 0 : _a3.expires) != null ? _b3 : 0, server_time: now });
+    if (path === "/api/profile" && method === "GET") {
+      const { results } = await Db.prepare("SELECT sku FROM voice_entitlements WHERE google_sub=? ORDER BY sku LIMIT 100").bind(account.google_sub).all();
+      return json({ expires: (_b3 = (_a3 = await entitlement()) == null ? void 0 : _a3.expires) != null ? _b3 : 0, server_time: now, voices: results.map((row) => row.sku) });
+    }
+    if (path === "/api/entitlement" && method === "GET") return json({ expires: (_d = (_c = await entitlement()) == null ? void 0 : _c.expires) != null ? _d : 0, server_time: now });
     if (path === "/api/coupons/redeem" && method === "POST") {
-      const form = await fields(), code = (_c = form == null ? void 0 : form.get("code")) == null ? void 0 : _c.trim().toUpperCase();
+      const form = await fields(), code = (_e = form == null ? void 0 : form.get("code")) == null ? void 0 : _e.trim().toUpperCase();
       if (!validCode(code)) return json({ error: "invalid_code" }, 400);
       const claim = await Db.prepare(`INSERT INTO coupon_claims (code_hash,google_sub,sku,claimed)
         SELECT code_hash,?,sku,? FROM coupons WHERE code_hash=? AND expires>? AND used<max_uses AND percent=100
         AND sku IN ('vodub_pass_1m','vodub_pass_3m','vodub_pass_6m','vodub_pass_12m')
         ON CONFLICT(code_hash,google_sub) DO NOTHING RETURNING sku`).bind(account.google_sub, now, await hash2(code), now).first();
-      return claim ? json({ sku: claim.sku, expires: (_d = await entitlement()) == null ? void 0 : _d.expires, server_time: now }) : json({ error: "unavailable_code" }, 404);
+      return claim ? json({ sku: claim.sku, expires: (_f = await entitlement()) == null ? void 0 : _f.expires, server_time: now }) : json({ error: "unavailable_code" }, 404);
     }
     if (path === "/api/films" && method === "GET") {
-      const after = (_e = url.searchParams.get("after")) != null ? _e : "0", genre = (_f = url.searchParams.get("genre")) != null ? _f : "", q = ((_g = url.searchParams.get("q")) != null ? _g : "").trim();
+      const after = (_g = url.searchParams.get("after")) != null ? _g : "0", genre = (_h = url.searchParams.get("genre")) != null ? _h : "", q = ((_i = url.searchParams.get("q")) != null ? _i : "").trim();
       if (!numeric(after, 0, Number.MAX_SAFE_INTEGER) || q.length > 100 || genre && !genres.includes(genre)) return json({ error: "invalid_filter" }, 400);
       const { results } = await Db.prepare(`SELECT * FROM (
         SELECT id*2 AS id,title,genre,summary,cover,media,'film' AS kind,NULL AS series,NULL AS episode FROM films WHERE id>(?/2)
@@ -1624,7 +1628,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       return json({ films: results, next: results.length === 25 ? results[24].id : null, genres });
     }
     if (path === "/api/coupons/check" && method === "POST") {
-      const form = await fields(), code = (_h = form == null ? void 0 : form.get("code")) == null ? void 0 : _h.trim().toUpperCase();
+      const form = await fields(), code = (_j = form == null ? void 0 : form.get("code")) == null ? void 0 : _j.trim().toUpperCase();
       if (!validCode(code)) return json({ error: "invalid_code" }, 400);
       const coupon = await Db.prepare("SELECT sku,percent,expires FROM coupons WHERE code_hash=? AND expires>? AND used<max_uses").bind(await hash2(code), now).first();
       return coupon ? json({ ...coupon, redeemable: false }) : json({ error: "unavailable_code" }, 404);
@@ -1652,7 +1656,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       const key = await hash2(`${env.ADMIN_PASSWORD}:${ip}`);
       const limit = await Db.prepare(`INSERT INTO admin_attempts VALUES (?,1,?) ON CONFLICT(ip_hash) DO UPDATE SET tries=CASE WHEN expires<=? THEN 1 ELSE tries+1 END,expires=CASE WHEN expires<=? OR tries=4 THEN excluded.expires ELSE expires END WHERE expires<=? OR tries<5 RETURNING tries`).bind(key, now + 1800, now, now, now).first();
       if (!limit) return response2("Try again later", 429, { "Retry-After": "1800" });
-      if (!constantMatch(await hash2((_i = data.get("password")) != null ? _i : ""), await hash2(env.ADMIN_PASSWORD))) {
+      if (!constantMatch(await hash2((_k = data.get("password")) != null ? _k : ""), await hash2(env.ADMIN_PASSWORD))) {
         return response2("Invalid credentials", 401);
       }
       const fresh = random2();
@@ -1669,7 +1673,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       if (!numeric(build, 0, 2147483647)) return response2("Invalid version", 400);
       await Db.prepare("INSERT INTO release_policy VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET min_build=excluded.min_build,label=excluded.label").bind(+build, label).run();
     } else if (path === "/admin/coupon") {
-      const code = (_j = data.get("code")) == null ? void 0 : _j.trim().toUpperCase(), sku = data.get("sku"), percent = 100, uses = data.get("uses"), hours = data.get("hours");
+      const code = (_l = data.get("code")) == null ? void 0 : _l.trim().toUpperCase(), sku = data.get("sku"), percent = 100, uses = data.get("uses"), hours = data.get("hours");
       if (!validCode(code) || !products.includes(sku) || !numeric(uses, 1, 1e5) || !numeric(hours, 1, 8760)) return response2("Invalid coupon", 400);
       const result = await Db.prepare("INSERT INTO coupons (code_hash,hint,sku,percent,max_uses,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(code_hash) DO NOTHING").bind(await hash2(code), code.slice(-4), sku, +percent, +uses, now + 3600 * +hours).run();
       if (!result.meta.changes) return response2("Code already exists", 409);
@@ -1678,14 +1682,14 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       if (!/^[a-f0-9]{64}$/.test(key != null ? key : "")) return response2("Invalid code", 400);
       await Db.prepare("DELETE FROM coupons WHERE code_hash=?").bind(key).run();
     } else if (path === "/admin/film") {
-      const title = (_k = data.get("title")) == null ? void 0 : _k.trim(), summary = (_l = data.get("summary")) == null ? void 0 : _l.trim(), genre = data.get("genre"), cover = data.get("cover"), media = data.get("media");
+      const title = (_m = data.get("title")) == null ? void 0 : _m.trim(), summary = (_n = data.get("summary")) == null ? void 0 : _n.trim(), genre = data.get("genre"), cover = data.get("cover"), media = data.get("media");
       if (!title || title.length > 160 || !summary || summary.length > 2e3 || !genres.includes(genre) || !secureUrl(cover) || !secureUrl(media)) return response2("Invalid film", 400);
       if (data.get("kind") === "episode") {
         const episode = data.get("episode"), choice = data.get("series");
         if (!numeric(episode, 1, 1e5)) return response2("Invalid episode", 400);
         let result;
         if (choice === "new") {
-          const name = (_m = data.get("series_name")) == null ? void 0 : _m.trim();
+          const name = (_o = data.get("series_name")) == null ? void 0 : _o.trim();
           if (!name || name.length > 160) return response2("Invalid series name", 400);
           [, result] = await Db.batch([
             Db.prepare("INSERT INTO series(name) VALUES (?) ON CONFLICT(name) DO NOTHING").bind(name),
@@ -1710,7 +1714,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
   const newSeries = episodeMode && url.searchParams.get("series") === "new";
   const { results: series } = episodeMode ? await Db.prepare("SELECT id,name FROM series ORDER BY name").all() : { results: [] };
   return html(`<form method=post action=/admin/logout><button>\u062E\u0631\u0648\u062C</button></form>
-  <form method=post action=/admin/update><h2>\u0622\u067E\u062F\u06CC\u062A</h2><label>\u0646\u0633\u062E\u0647\u0654 \u0645\u062C\u0627\u0632 (versionCode\u061B \u0635\u0641\u0631 \u06CC\u0639\u0646\u06CC \u063A\u06CC\u0631\u0641\u0639\u0627\u0644) <input name=build type=number min=0 value="${(_n = current == null ? void 0 : current.min_build) != null ? _n : 0}" required></label><button>\u0630\u062E\u06CC\u0631\u0647</button></form>
+  <form method=post action=/admin/update><h2>\u0622\u067E\u062F\u06CC\u062A</h2><label>\u0646\u0633\u062E\u0647\u0654 \u0645\u062C\u0627\u0632 (versionCode\u061B \u0635\u0641\u0631 \u06CC\u0639\u0646\u06CC \u063A\u06CC\u0631\u0641\u0639\u0627\u0644) <input name=build type=number min=0 value="${(_p = current == null ? void 0 : current.min_build) != null ? _p : 0}" required></label><button>\u0630\u062E\u06CC\u0631\u0647</button></form>
   <form method=post action=/admin/coupon><h2>\u062A\u062E\u0641\u06CC\u0641\u200C\u0647\u0627</h2><select name=sku>${options(products)}</select><input name=code placeholder="\u06A9\u062F" required><p>\u0647\u062F\u06CC\u0647\u0654 \u0627\u0634\u062A\u0631\u0627\u06A9 \u06A9\u0627\u0645\u0644\u060C \u0628\u062F\u0648\u0646 \u067E\u0631\u062F\u0627\u062E\u062A</p><input name=uses type=number min=1 placeholder="\u062A\u0639\u062F\u0627\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647" required><input name=hours type=number min=1 placeholder="\u0627\u0639\u062A\u0628\u0627\u0631 \u0628\u0647 \u0633\u0627\u0639\u062A" required><button>\u0627\u0641\u0632\u0648\u062F\u0646</button></form>
   ${coupons.map((c) => `<form method=post action=/admin/coupon/delete>\u2026${escape(c.hint)} \xB7 ${escape(c.sku)} \xB7 ${c.percent}% \xB7 ${c.used}/${c.max_uses} \xB7 ${new Date(c.expires * 1e3).toISOString()}<input type=hidden name=key value="${escape(c.code_hash)}"><button>\u062D\u0630\u0641</button></form>`).join("")}
   <section><h2>\u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</h2><p><a href="/admin/catalog">\u062C\u0633\u062A\u200C\u0648\u062C\u0648\u060C \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0648 \u062D\u0630\u0641 \u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</a></p><a href="/">\u0641\u06CC\u0644\u0645</a> \xB7 <a href="/?mode=episode">\u0642\u0633\u0645\u062A \u0633\u0631\u06CC\u0627\u0644</a>${episodeMode ? ' \xB7 <a href="/?mode=episode&amp;series=new">\u0633\u0631\u06CC\u0627\u0644 \u062C\u062F\u06CC\u062F</a>' : ""}</section>
