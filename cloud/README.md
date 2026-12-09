@@ -38,3 +38,9 @@ Ganji is download-only and free. The reserved SKUs map in order to Reza Ibrahim,
 ### Local commerce preview
 
 The Android subscription page has an opt-in local preview, off by default. Simulated passes extend from max(now, expiration). The trial uses fixed 14-day UTC windows and counts elapsed foreground playback, not the video seek position. It is not anti-tamper or shared between devices. With preview enabled, voice packs may be unlocked for testing, downloaded and selected locally; no payment or server entitlement is created. Keep this preview out of production builds when enabling real billing. `/api/purchases/verify` is an explicit 503 placeholder that never changes entitlements.
+
+### Android sign-in (staging)
+
+1. Run `android-auth.sql` in the existing D1 console; do not drop existing tables.
+2. Redeploy the updated, bundled `worker.mjs`. The Google redirect URI and environment variables are unchanged. Browser registration still passes through `/account`.
+3. Build Android with `-PvodubCloudLogin=true` to turn on the staging account gate. Default builds remain unchanged while staging is tested. Sign-in uses an external browser, then the user taps Return to VoDub. The app exchanges a two-minute, one-time code bound to its locally generated verifier. A cold start checks the saved seven-day session online; local playback after authentication does not need the server. Devices without a browser need a separate TV sign-in flow.

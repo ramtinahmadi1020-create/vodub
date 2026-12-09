@@ -25,3 +25,9 @@ test('placeholder verifier rejects all purchase submissions', async () => {
   assert.equal(result.status, 503);
   assert.deepEqual(await result.json(), {error: 'purchase_verification_not_configured'});
 });
+
+test('mobile endpoints reject requests without a valid code or bearer', async () => {
+  assert.equal((await worker.fetch(request('/api/session'), env)).status, 401);
+  assert.equal((await worker.fetch(request('/auth/google?android_challenge=bad'), env)).status, 400);
+  assert.equal((await worker.fetch(request('/api/auth/android/exchange', {method: 'POST', body: '{}'}), env)).status, 400);
+});
