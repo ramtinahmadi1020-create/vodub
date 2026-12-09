@@ -107,13 +107,14 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private void add(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=d(10);parent.addView(v,p);}
+    private final int tvSettingsFocusId = View.generateViewId();
     private void startScreen(String name,String title){
         setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(persian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(tvMode ? 36 : 16),d(tvMode ? 24 : 12),d(tvMode ? 36 : 16),d(tvMode ? 24 : 6));setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);top.setGravity(Gravity.CENTER_VERTICAL);
         if(!name.equals("library") && !name.equals("login") && !name.equals("guest") && !name.equals("update"))top.addView(button("Back", name.equals("film") ? this::showFilms : name.equals("settings") ? this::leaveSettings : name.equals("voices") ? (authenticated ? this::showProfile : this::showSettings) : name.equals("subscriptions") && authenticated ? this::showProfile : this::showLibrary));
         TextView heading=text(title,23,FG);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setGravity(Gravity.CENTER);
         top.addView(heading,new LinearLayout.LayoutParams(0,d(52),1));
-        if(name.equals("library")){Button settings=button(tvMode ? "Settings" : "⚙",this::showSettings);settings.setContentDescription(tr("Settings"));top.addView(button("Profile", this::showProfile));top.addView(settings);}
+        if(name.equals("library")){Button settings=button(tvMode ? "Settings" : "⚙",this::showSettings);settings.setContentDescription(tr("Settings"));if(tvMode)settings.setId(tvSettingsFocusId);top.addView(button("Profile", this::showProfile));top.addView(settings);}
         add(root,top);
     }
     private LinearLayout scroll(){ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=column();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));return content;}
@@ -449,6 +450,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (tvMode) {
             add(root, button("Browse TV videos", this::browseTvVideos));
             add(root, text("Use the remote arrows and OK to select. Press Back to return.", 16, MUTED));
+            open.setNextFocusUpId(tvSettingsFocusId);
             open.requestFocus();
         }
     }
