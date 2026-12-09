@@ -87,6 +87,7 @@ test('admin is disabled without a password and refuses cross-origin POST', async
   const config = {...env,ADMIN_PASSWORD:'example-test-password-24-characters'};
   const page = await worker.fetch(request('/'),config);
   assert.equal(page.status,200);
+  assert.equal(page.headers.get('Referrer-Policy'), 'same-origin');
   assert.match(await page.text(),/type=password/);
   assert.equal((await worker.fetch(request('/admin/update',{method:'POST',headers:{Origin:'https://example.invalid'}}),config)).status,403);
 });
