@@ -27,4 +27,4 @@ jobs:
         with:
           name: vodubv1.0.0
           path: artifact/vodubv1.0.0.apk
-          # Retry build for VoDub 1.1.6
+          # Retry build
