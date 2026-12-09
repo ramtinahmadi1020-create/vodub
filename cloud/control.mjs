@@ -21,16 +21,32 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
     while(true) { const {done,value}=await reader.read(); if(done) break; size+=value.length; if(size>8192){await reader.cancel();return null;} body+=decoder.decode(value,{stream:true}); }
     return new URLSearchParams(body+decoder.decode());
   }
-  if (method==='GET' && path==='/api/update') return json(await policy() || {min_build:0,label:''});
-  if (path==='/api/films' || path==='/api/coupons/check') {
+  if (method==='GET' && path==='/api/update') return json({...(await policy() || {min_build:0,label:''}), exact:true});
+  if (path==='/api/films' || path==='/api/coupons/check' || path==='/api/coupons/redeem' || path==='/api/entitlement') {
     const current=await policy(), build=request.headers.get('X-VoDub-Build');
-    if (current && (!numeric(build,1,2147483647) || +build<current.min_build)) return json({error:'update_required',...current},426);
+    if (current?.min_build > 0 && (!numeric(build,1,2147483647) || +build!==current.min_build)) return json({error:'update_required',...current},426);
     const bearer = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
-    if (!bearer || !await Db.prepare('SELECT 1 FROM sessions WHERE session_hash=? AND expires>?').bind(await hash(bearer[1]),now).first()) return json({error:'unauthorized'},401);
+    const account = bearer && await Db.prepare('SELECT google_sub FROM sessions WHERE session_hash=? AND expires>?').bind(await hash(bearer[1]),now).first();
+    if (!account) return json({error:'unauthorized'},401);
+    const entitlement = () => Db.prepare('SELECT expires FROM entitlements WHERE google_sub=?').bind(account.google_sub).first();
+    if(path==='/api/entitlement' && method==='GET') return json({expires:(await entitlement())?.expires ?? 0, server_time:now});
+    if(path==='/api/coupons/redeem' && method==='POST') {
+      const form=await fields(), code=form?.get('code')?.trim().toUpperCase();
+      if(!validCode(code)) return json({error:'invalid_code'},400);
+      const claim=await Db.prepare(`INSERT INTO coupon_claims (code_hash,google_sub,sku,claimed)
+        SELECT code_hash,?,sku,? FROM coupons WHERE code_hash=? AND expires>? AND used<max_uses AND percent=100
+        AND sku IN ('vodub_pass_1m','vodub_pass_3m','vodub_pass_6m','vodub_pass_12m')
+        ON CONFLICT(code_hash,google_sub) DO NOTHING RETURNING sku`).bind(account.google_sub,now,await hash(code),now).first();
+      return claim ? json({sku:claim.sku,expires:(await entitlement())?.expires,server_time:now}) : json({error:'unavailable_code'},404);
+    }
     if (path==='/api/films' && method==='GET') {
       const after=url.searchParams.get('after') ?? '0', genre=url.searchParams.get('genre') ?? '', q=(url.searchParams.get('q') ?? '').trim();
       if(!numeric(after,0,Number.MAX_SAFE_INTEGER) || q.length>100 || (genre && !genres.includes(genre))) return json({error:'invalid_filter'},400);
-      const {results}=await Db.prepare('SELECT id,title,genre,summary,cover,media FROM films WHERE id>? AND (?=\'\' OR genre=?) AND instr(lower(title),lower(?))>0 ORDER BY id LIMIT 25').bind(+after,genre,genre,q).all();
+      const {results}=await Db.prepare(`SELECT * FROM (
+        SELECT id*2 AS id,title,genre,summary,cover,media,'film' AS kind,NULL AS series,NULL AS episode FROM films WHERE id>(?/2)
+        UNION ALL
+        SELECT e.id*2-1,e.title,e.genre,e.summary,e.cover,e.media,'episode',s.name,e.episode FROM episodes e JOIN series s ON s.id=e.series_id WHERE e.id>((?+1)/2)
+        ) WHERE (?='' OR genre=?) AND (instr(lower(title),lower(?))>0 OR instr(lower(coalesce(series,'')),lower(?))>0) ORDER BY id LIMIT 25`).bind(+after,+after,genre,genre,q,q).all();
       return json({films:results, next:results.length===25 ? results[24].id : null, genres});
     }
     if (path==='/api/coupons/check' && method==='POST') {
@@ -69,12 +85,12 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
       return redirect({'Set-Cookie':cookie('admin','',0)});
     }
     if(path==='/admin/update') {
-      const build=data.get('build'), label=data.get('label')?.trim();
-      if(!numeric(build,0,2147483647)||!label||label.length>40) return response('Invalid version',400);
+      const build=data.get('build'), label=build;
+      if(!numeric(build,0,2147483647)) return response('Invalid version',400);
       await Db.prepare('INSERT INTO release_policy VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET min_build=excluded.min_build,label=excluded.label').bind(+build,label).run();
     } else if(path==='/admin/coupon') {
-      const code=data.get('code')?.trim().toUpperCase(), sku=data.get('sku'), percent=data.get('percent'), uses=data.get('uses'), hours=data.get('hours');
-      if(!validCode(code)||!products.includes(sku)||!numeric(percent,1,100)||!numeric(uses,1,100000)||!numeric(hours,1,8760)) return response('Invalid coupon',400);
+      const code=data.get('code')?.trim().toUpperCase(), sku=data.get('sku'), percent=100, uses=data.get('uses'), hours=data.get('hours');
+      if(!validCode(code)||!products.includes(sku)||!numeric(uses,1,100000)||!numeric(hours,1,8760)) return response('Invalid coupon',400);
       const result=await Db.prepare('INSERT INTO coupons (code_hash,hint,sku,percent,max_uses,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(code_hash) DO NOTHING').bind(await hash(code),code.slice(-4),sku,+percent,+uses,now+3600*+hours).run();
       if(!result.meta.changes) return response('Code already exists',409);
     } else if(path==='/admin/coupon/delete') {
@@ -83,7 +99,25 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
     } else if(path==='/admin/film') {
       const title=data.get('title')?.trim(), summary=data.get('summary')?.trim(), genre=data.get('genre'), cover=data.get('cover'), media=data.get('media');
       if(!title||title.length>160||!summary||summary.length>2000||!genres.includes(genre)||!secureUrl(cover)||!secureUrl(media)) return response('Invalid film',400);
-      await Db.prepare('INSERT INTO films (title,genre,summary,cover,media) VALUES (?,?,?,?,?)').bind(title,genre,summary,cover,media).run();
+      if(data.get('kind')==='episode') {
+        const episode=data.get('episode'), choice=data.get('series');
+        if(!numeric(episode,1,100000)) return response('Invalid episode',400);
+        let result;
+        if(choice==='new') {
+          const name=data.get('series_name')?.trim();
+          if(!name || name.length>160) return response('Invalid series name',400);
+          [,result]=await Db.batch([
+            Db.prepare('INSERT INTO series(name) VALUES (?) ON CONFLICT(name) DO NOTHING').bind(name),
+            Db.prepare('INSERT INTO episodes (series_id,episode,title,genre,summary,cover,media) SELECT id,?,?,?,?,?,? FROM series WHERE name=? ON CONFLICT(series_id,episode) DO NOTHING').bind(+episode,title,genre,summary,cover,media,name),
+          ]);
+        } else {
+          if(!numeric(choice,1,Number.MAX_SAFE_INTEGER)) return response('Invalid series',400);
+          result=await Db.prepare('INSERT INTO episodes (series_id,episode,title,genre,summary,cover,media) SELECT id,?,?,?,?,?,? FROM series WHERE id=? ON CONFLICT(series_id,episode) DO NOTHING').bind(+episode,title,genre,summary,cover,media,+choice).run();
+        }
+        if(!result.meta.changes) return response('Series missing or episode already exists',409);
+      } else if(data.get('kind')==='film') {
+        await Db.prepare('INSERT INTO films (title,genre,summary,cover,media) VALUES (?,?,?,?,?)').bind(title,genre,summary,cover,media).run();
+      } else return response('Invalid content type',400);
     } else return response('Not found',404);
     return redirect();
   }
@@ -91,9 +125,14 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
   if(!active) return html('<form method=post action=/admin/login><label>رمز مدیریت <input type=password name=password required autocomplete=current-password></label><button>ورود</button></form>');
   const current=await policy();
   const {results:coupons}=await Db.prepare('SELECT * FROM coupons ORDER BY expires DESC LIMIT 100').all();
+  const episodeMode=url.searchParams.get('mode')==='episode';
+  const newSeries=episodeMode && url.searchParams.get('series')==='new';
+  const {results:series}=episodeMode ? await Db.prepare('SELECT id,name FROM series ORDER BY name').all() : {results:[]};
   return html(`<form method=post action=/admin/logout><button>خروج</button></form>
-  <form method=post action=/admin/update><h2>آپدیت</h2><label>حداقل versionCode <input name=build type=number min=0 value="${current?.min_build ?? 0}" required></label><label>نام نسخه <input name=label value="${escape(current?.label ?? '')}" required></label><button>ذخیره</button></form>
-  <form method=post action=/admin/coupon><h2>تخفیف‌ها</h2><select name=sku>${options(products)}</select><input name=code placeholder="کد" required><input name=percent type=number min=1 max=100 placeholder="درصد" required><input name=uses type=number min=1 placeholder="تعداد استفاده" required><input name=hours type=number min=1 placeholder="اعتبار به ساعت" required><button>افزودن</button></form>
+  <form method=post action=/admin/update><h2>آپدیت</h2><label>نسخهٔ مجاز (versionCode؛ صفر یعنی غیرفعال) <input name=build type=number min=0 value="${current?.min_build ?? 0}" required></label><button>ذخیره</button></form>
+  <form method=post action=/admin/coupon><h2>تخفیف‌ها</h2><select name=sku>${options(products)}</select><input name=code placeholder="کد" required><p>هدیهٔ اشتراک کامل، بدون پرداخت</p><input name=uses type=number min=1 placeholder="تعداد استفاده" required><input name=hours type=number min=1 placeholder="اعتبار به ساعت" required><button>افزودن</button></form>
   ${coupons.map(c=>`<form method=post action=/admin/coupon/delete>…${escape(c.hint)} · ${escape(c.sku)} · ${c.percent}% · ${c.used}/${c.max_uses} · ${new Date(c.expires*1000).toISOString()}<input type=hidden name=key value="${escape(c.code_hash)}"><button>حذف</button></form>`).join('')}
-  <form method=post action=/admin/film><h2>فیلم‌ها</h2><input name=title placeholder="عنوان" required><select name=genre>${options(genres)}</select><textarea name=summary placeholder="خلاصه" required></textarea><input type=url name=cover placeholder="لینک HTTPS کاور" required><input type=url name=media placeholder="لینک HTTPS فیلم" required><button>افزودن</button></form>`);
+  <section><h2>فیلم و سریال</h2><a href="/">فیلم</a> · <a href="/?mode=episode">قسمت سریال</a>${episodeMode ? ' · <a href="/?mode=episode&amp;series=new">سریال جدید</a>' : ''}</section>
+  <form method=post action=/admin/film><input type=hidden name=kind value="${episodeMode?'episode':'film'}">
+  ${episodeMode ? `<label>سریال ${newSeries ? '<input type=hidden name=series value=new><input name=series_name placeholder="نام سریال جدید" required>' : `<select name=series required><option value="">انتخاب سریال</option>${series.map(s=>`<option value="${s.id}">${escape(s.name)}</option>`).join('')}</select>`}</label><label>شمارهٔ قسمت <input name=episode type=number min=1 required></label>` : ''}<input name=title placeholder="عنوان" required><select name=genre>${options(genres)}</select><textarea name=summary placeholder="خلاصه" required></textarea><input type=url name=cover placeholder="لینک HTTPS کاور" required><input type=url name=media placeholder="لینک HTTPS فیلم" required><button>افزودن</button></form>`);
 }

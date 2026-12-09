@@ -76,7 +76,7 @@ test('update policy blocks older builds from catalog before session lookup', asy
   const policy = {min_build: 13, label: '1.2.6'};
   const DB = {prepare(sql) { assert.match(sql, /FROM release_policy/); return {first: async () => policy}; }};
   const config = {...env, DB};
-  assert.deepEqual(await (await worker.fetch(request('/api/update'),config)).json(),policy);
+  assert.deepEqual(await (await worker.fetch(request('/api/update'),config)).json(),{...policy,exact:true});
   const result = await worker.fetch(request('/api/films',{headers:{'X-VoDub-Build':'12'}}),config);
   assert.equal(result.status,426);
   assert.equal((await result.json()).error,'update_required');
