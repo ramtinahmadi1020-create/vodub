@@ -46,3 +46,13 @@ The Android subscription page has an opt-in local preview, off by default. Simul
 3. Build Android with `-PvodubCloudLogin=true` to turn on the staging account gate. Default builds remain unchanged while staging is tested. Sign-in uses an external browser, then the user taps Return to VoDub. The app exchanges a two-minute, one-time code bound to its locally generated verifier. A cold start checks the saved seven-day session online; local playback after authentication does not need the server. Devices without a browser need a separate TV sign-in flow.
 
 Release builds require sign-in; debug builds opt in with `-PvodubCloudLogin=true`. The app can sign out locally and attempts to revoke the saved session remotely when online. A failed offline revocation does not prevent local logout. The updated Worker adds `/api/session/revoke`; no additional D1 migration or Google configuration change is needed.
+
+### Management backend (staging)
+
+Run `control.sql` in the same D1 database before deploying bundled `worker.mjs`.
+Set `ADMIN_PASSWORD` as a Worker Secret (at least 24 characters, randomly generated). Existing Google and D1 settings stay unchanged. The root URL is the admin panel. Do not paste an admin password into source control.
+
+- `GET /api/update` returns `min_build` (Android versionCode) and `label`; 0 means no minimum. Publish the actual APK to users before raising the minimum. Android UI enforcement is separate; catalog/coupon routes enforce the minimum server-side. The build header is a compatibility signal, not device attestation.
+- Admin login permits five attempts per IP per window. The fifth attempt starts a 30-minute cooldown. Consider an upstream access policy or rate limiter for distributed abuse. Admin cookies expire after 30 minutes.
+- Signed-in clients can fetch `GET /api/films?after=0&genre=&q=` with a bearer session and `X-VoDub-Build`. Use `next` as the next cursor, and reset it when filters change. Only publish links you have rights to distribute. CDN links are exposed to signed-in clients; no DRM or CDN signing is provided.
+- `POST /api/coupons/check` accepts `application/x-www-form-urlencoded` with `code` and requires a bearer session. It returns an eligible offer, but never consumes a use or activates an entitlement. Store-verified redemption and offline subscription validation are not implemented.

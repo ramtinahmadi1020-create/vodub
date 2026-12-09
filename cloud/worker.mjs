@@ -61,10 +61,10 @@ function decode(input) {
 
 // node_modules/jose/dist/webapi/util/errors.js
 var JOSEError = class extends Error {
-  constructor(message2, options) {
+  constructor(message2, options2) {
     super(message2);
     __publicField(this, "code", "ERR_JOSE_GENERIC");
-    if (options && "cause" in options) Object.defineProperty(this, "cause", { value: options.cause, configurable: true, writable: true });
+    if (options2 && "cause" in options2) Object.defineProperty(this, "cause", { value: options2.cause, configurable: true, writable: true });
     this.name = this.constructor.name;
   }
 };
@@ -133,31 +133,31 @@ var JWKSInvalid = class extends JOSEError {
 };
 __publicField(JWKSInvalid, "code", "ERR_JWKS_INVALID");
 var JWKSNoMatchingKey = class extends JOSEError {
-  constructor(message2 = "no applicable key found in the JSON Web Key Set", options) {
-    super(message2, options);
+  constructor(message2 = "no applicable key found in the JSON Web Key Set", options2) {
+    super(message2, options2);
     __publicField(this, "code", "ERR_JWKS_NO_MATCHING_KEY");
   }
 };
 __publicField(JWKSNoMatchingKey, "code", "ERR_JWKS_NO_MATCHING_KEY");
 var _a, _b;
 var JWKSMultipleMatchingKeys = class extends (_b = JOSEError, _a = Symbol.asyncIterator, _b) {
-  constructor(message2 = "multiple matching keys found in the JSON Web Key Set", options) {
-    super(message2, options);
+  constructor(message2 = "multiple matching keys found in the JSON Web Key Set", options2) {
+    super(message2, options2);
     __publicField(this, _a);
     __publicField(this, "code", "ERR_JWKS_MULTIPLE_MATCHING_KEYS");
   }
 };
 __publicField(JWKSMultipleMatchingKeys, "code", "ERR_JWKS_MULTIPLE_MATCHING_KEYS");
 var JWKSTimeout = class extends JOSEError {
-  constructor(message2 = "request timed out", options) {
-    super(message2, options);
+  constructor(message2 = "request timed out", options2) {
+    super(message2, options2);
     __publicField(this, "code", "ERR_JWKS_TIMEOUT");
   }
 };
 __publicField(JWKSTimeout, "code", "ERR_JWKS_TIMEOUT");
 var JWSSignatureVerificationFailed = class extends JOSEError {
-  constructor(message2 = "signature verification failed", options) {
-    super(message2, options);
+  constructor(message2 = "signature verification failed", options2) {
+    super(message2, options2);
     __publicField(this, "code", "ERR_JWS_SIGNATURE_VERIFICATION_FAILED");
   }
 };
@@ -451,14 +451,14 @@ async function jwkToKey(jwk) {
 }
 
 // node_modules/jose/dist/webapi/key/import.js
-async function importJWK(jwk, alg, options) {
+async function importJWK(jwk, alg, options2) {
   var _a3;
   if (!isObject(jwk)) {
     throw new TypeError("JWK must be an object");
   }
   let ext;
   alg != null ? alg : alg = jwk.alg;
-  ext != null ? ext : ext = (_a3 = options == null ? void 0 : options.extractable) != null ? _a3 : jwk.ext;
+  ext != null ? ext : ext = (_a3 = options2 == null ? void 0 : options2.extractable) != null ? _a3 : jwk.ext;
   switch (jwk.kty) {
     case "oct":
       if (typeof jwk.k !== "string" || !jwk.k) {
@@ -885,7 +885,7 @@ async function verify(alg, key, signature, data) {
 }
 
 // node_modules/jose/dist/webapi/jws/flattened/verify.js
-async function flattenedVerify(jws, key, options) {
+async function flattenedVerify(jws, key, options2) {
   if (!isObject(jws)) {
     throw new JWSInvalid("Flattened JWS must be an object");
   }
@@ -920,7 +920,7 @@ async function flattenedVerify(jws, key, options) {
     ...parsedProt,
     ...jws.header
   };
-  const extensions = validateCrit(JWSInvalid, /* @__PURE__ */ new Map([["b64", true]]), options == null ? void 0 : options.crit, parsedProt, joseHeader);
+  const extensions = validateCrit(JWSInvalid, /* @__PURE__ */ new Map([["b64", true]]), options2 == null ? void 0 : options2.crit, parsedProt, joseHeader);
   let b64 = true;
   if (extensions.has("b64")) {
     b64 = parsedProt.b64;
@@ -932,7 +932,7 @@ async function flattenedVerify(jws, key, options) {
   if (typeof alg !== "string" || !alg) {
     throw new JWSInvalid('JWS "alg" (Algorithm) Header Parameter missing or invalid');
   }
-  const algorithms = options && validateAlgorithms("algorithms", options.algorithms);
+  const algorithms = options2 && validateAlgorithms("algorithms", options2.algorithms);
   if (algorithms && !algorithms.has(alg)) {
     throw new JOSEAlgNotAllowed('"alg" (Algorithm) Header Parameter value not allowed');
   }
@@ -987,7 +987,7 @@ async function flattenedVerify(jws, key, options) {
 }
 
 // node_modules/jose/dist/webapi/jws/compact/verify.js
-async function compactVerify(jws, key, options) {
+async function compactVerify(jws, key, options2) {
   if (jws instanceof Uint8Array) {
     jws = decoder.decode(jws);
   }
@@ -998,7 +998,7 @@ async function compactVerify(jws, key, options) {
   if (length !== 3) {
     throw new JWSInvalid("Invalid Compact JWS");
   }
-  const verified = await flattenedVerify({ payload, protected: protectedHeader, signature }, key, options);
+  const verified = await flattenedVerify({ payload, protected: protectedHeader, signature }, key, options2);
   const result = { payload: verified.payload, protectedHeader: verified.protectedHeader };
   if (typeof key === "function") {
     return { ...result, key: verified.key };
@@ -1078,7 +1078,7 @@ var checkAudiencePresence = (audPayload, audOption) => {
   }
   return false;
 };
-function validateClaimsSet(protectedHeader, encodedPayload, options = {}) {
+function validateClaimsSet(protectedHeader, encodedPayload, options2 = {}) {
   let payload;
   try {
     payload = JSON.parse(decoder.decode(encodedPayload));
@@ -1087,11 +1087,11 @@ function validateClaimsSet(protectedHeader, encodedPayload, options = {}) {
   if (!isObject(payload)) {
     throw new JWTInvalid("JWT Claims Set must be a top-level JSON object");
   }
-  const { typ } = options;
+  const { typ } = options2;
   if (typ && (typeof protectedHeader.typ !== "string" || normalizeTyp(protectedHeader.typ) !== normalizeTyp(typ))) {
     throw new JWTClaimValidationFailed('unexpected "typ" JWT header value', payload, "typ", "check_failed");
   }
-  const { requiredClaims = [], issuer, subject, audience, maxTokenAge } = options;
+  const { requiredClaims = [], issuer, subject, audience, maxTokenAge } = options2;
   const presenceCheck = [...requiredClaims];
   if (maxTokenAge !== void 0)
     presenceCheck.push("iat");
@@ -1116,12 +1116,12 @@ function validateClaimsSet(protectedHeader, encodedPayload, options = {}) {
     throw new JWTClaimValidationFailed('unexpected "aud" claim value', payload, "aud", "check_failed");
   }
   let tolerance;
-  switch (typeof options.clockTolerance) {
+  switch (typeof options2.clockTolerance) {
     case "string":
-      tolerance = secs(options.clockTolerance);
+      tolerance = secs(options2.clockTolerance);
       break;
     case "number":
-      tolerance = options.clockTolerance;
+      tolerance = options2.clockTolerance;
       break;
     case "undefined":
       tolerance = 0;
@@ -1129,7 +1129,7 @@ function validateClaimsSet(protectedHeader, encodedPayload, options = {}) {
     default:
       throw new TypeError("Invalid clockTolerance option type");
   }
-  const { currentDate } = options;
+  const { currentDate } = options2;
   const now = epoch(currentDate || /* @__PURE__ */ new Date());
   if ((payload.iat !== void 0 || maxTokenAge) && typeof payload.iat !== "number") {
     throw new JWTClaimValidationFailed('"iat" claim must be a number', payload, "iat", "invalid");
@@ -1164,13 +1164,13 @@ function validateClaimsSet(protectedHeader, encodedPayload, options = {}) {
 }
 
 // node_modules/jose/dist/webapi/jwt/verify.js
-async function jwtVerify(jwt, key, options) {
+async function jwtVerify(jwt, key, options2) {
   var _a3;
-  const verified = await compactVerify(jwt, key, options);
+  const verified = await compactVerify(jwt, key, options2);
   if (((_a3 = verified.protectedHeader.crit) == null ? void 0 : _a3.includes("b64")) && verified.protectedHeader.b64 === false) {
     throw new JWTInvalid("JWTs MUST NOT use unencoded payload");
   }
-  const payload = validateClaimsSet(verified.protectedHeader, verified.payload, options);
+  const payload = validateClaimsSet(verified.protectedHeader, verified.payload, options2);
   const result = { payload, protectedHeader: verified.protectedHeader };
   if (typeof key === "function") {
     return { ...result, key: verified.key };
@@ -1344,7 +1344,7 @@ function isFreshJwksCache(input, cacheMaxAge) {
 }
 var _url, _timeoutDuration, _cooldownDuration, _cacheMaxAge, _jwksTimestamp, _pendingFetch, _headers, _customFetch, _local, _cache;
 var RemoteJWKSet = class {
-  constructor(url, options) {
+  constructor(url, options2) {
     __privateAdd(this, _url);
     __privateAdd(this, _timeoutDuration);
     __privateAdd(this, _cooldownDuration);
@@ -1359,10 +1359,10 @@ var RemoteJWKSet = class {
       throw new TypeError("url must be an instance of URL");
     }
     __privateSet(this, _url, new URL(url.href));
-    __privateSet(this, _timeoutDuration, typeof (options == null ? void 0 : options.timeoutDuration) === "number" ? options == null ? void 0 : options.timeoutDuration : 5e3);
-    __privateSet(this, _cooldownDuration, typeof (options == null ? void 0 : options.cooldownDuration) === "number" ? options == null ? void 0 : options.cooldownDuration : 3e4);
-    __privateSet(this, _cacheMaxAge, typeof (options == null ? void 0 : options.cacheMaxAge) === "number" ? options == null ? void 0 : options.cacheMaxAge : 6e5);
-    __privateSet(this, _headers, new Headers(options == null ? void 0 : options.headers));
+    __privateSet(this, _timeoutDuration, typeof (options2 == null ? void 0 : options2.timeoutDuration) === "number" ? options2 == null ? void 0 : options2.timeoutDuration : 5e3);
+    __privateSet(this, _cooldownDuration, typeof (options2 == null ? void 0 : options2.cooldownDuration) === "number" ? options2 == null ? void 0 : options2.cooldownDuration : 3e4);
+    __privateSet(this, _cacheMaxAge, typeof (options2 == null ? void 0 : options2.cacheMaxAge) === "number" ? options2 == null ? void 0 : options2.cacheMaxAge : 6e5);
+    __privateSet(this, _headers, new Headers(options2 == null ? void 0 : options2.headers));
     if (USER_AGENT && !__privateGet(this, _headers).has("User-Agent")) {
       __privateGet(this, _headers).set("User-Agent", USER_AGENT);
     }
@@ -1370,10 +1370,10 @@ var RemoteJWKSet = class {
       __privateGet(this, _headers).set("accept", "application/json");
       __privateGet(this, _headers).append("accept", "application/jwk-set+json");
     }
-    __privateSet(this, _customFetch, options == null ? void 0 : options[customFetch]);
-    if ((options == null ? void 0 : options[jwksCache]) !== void 0) {
-      __privateSet(this, _cache, options == null ? void 0 : options[jwksCache]);
-      if (isFreshJwksCache(options == null ? void 0 : options[jwksCache], __privateGet(this, _cacheMaxAge))) {
+    __privateSet(this, _customFetch, options2 == null ? void 0 : options2[customFetch]);
+    if ((options2 == null ? void 0 : options2[jwksCache]) !== void 0) {
+      __privateSet(this, _cache, options2 == null ? void 0 : options2[jwksCache]);
+      if (isFreshJwksCache(options2 == null ? void 0 : options2[jwksCache], __privateGet(this, _cacheMaxAge))) {
         __privateSet(this, _jwksTimestamp, __privateGet(this, _cache).uat);
         __privateSet(this, _local, createLocalJWKSet(__privateGet(this, _cache).jwks));
       }
@@ -1437,8 +1437,8 @@ _headers = new WeakMap();
 _customFetch = new WeakMap();
 _local = new WeakMap();
 _cache = new WeakMap();
-function createRemoteJWKSet(url, options) {
-  const set = new RemoteJWKSet(url, options);
+function createRemoteJWKSet(url, options2) {
+  const set = new RemoteJWKSet(url, options2);
   const remoteJWKSet = async (protectedHeader, token) => set.getKey(protectedHeader, token);
   Object.defineProperties(remoteJWKSet, {
     coolingDown: {
@@ -1472,6 +1472,132 @@ function createRemoteJWKSet(url, options) {
   return remoteJWKSet;
 }
 
+// control.mjs
+var products = ["vodub_pass_1m", "vodub_pass_3m", "vodub_pass_6m", "vodub_pass_12m"];
+var genres = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "Sport", "Thriller", "War", "Western"];
+var escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var options = (values) => values.map((v) => `<option>${escape(v)}</option>`).join("");
+var numeric = (value, min, max) => /^\d+$/.test(value != null ? value : "") && +value >= min && +value <= max;
+var validCode = (code) => typeof code === "string" && /^[A-Z0-9_-]{6,40}$/.test(code);
+var secureUrl = (value) => {
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.username && !u.password && value.length <= 2048;
+  } catch {
+    return false;
+  }
+};
+var constantMatch = (a, b) => {
+  let diff = 0;
+  for (let i = 0; i < 64; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+};
+async function control(request, env, url, { hash: hash2, random: random2, cookie: cookie2, getCookie: getCookie2, response: response2 }) {
+  var _a3, _b3, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+  const path = url.pathname, method = request.method;
+  const now = Math.floor(Date.now() / 1e3);
+  const Db = env.DB;
+  const json = (body, status = 200) => response2(JSON.stringify(body), status, { "Content-Type": "application/json; charset=utf-8" });
+  const policy = () => Db.prepare("SELECT min_build, label FROM release_policy WHERE id=1").first();
+  const html = (body) => response2(`<!doctype html><html lang="fa" dir="rtl"><meta charset=utf-8><meta name=viewport content="width=device-width"><title>\u0645\u062F\u06CC\u0631\u06CC\u062A VoDub</title><style>body{font:17px system-ui;background:#17191d;color:#eee;max-width:52rem;margin:auto;padding:1rem}section,form{background:#242830;padding:1rem;margin:1rem 0;border-radius:1rem}input,select,textarea,button{padding:.6rem;margin:.25rem;max-width:95%} a{color:#aef}</style><h1>\u0645\u062F\u06CC\u0631\u06CC\u062A VoDub</h1>${body}</html>`, 200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+  async function fields() {
+    var _a4, _b4;
+    if (!((_a4 = request.headers.get("Content-Type")) == null ? void 0 : _a4.startsWith("application/x-www-form-urlencoded"))) return null;
+    const reader = (_b4 = request.body) == null ? void 0 : _b4.getReader();
+    if (!reader) return null;
+    let size = 0, body = "";
+    const decoder2 = new TextDecoder();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 8192) {
+        await reader.cancel();
+        return null;
+      }
+      body += decoder2.decode(value, { stream: true });
+    }
+    return new URLSearchParams(body + decoder2.decode());
+  }
+  if (method === "GET" && path === "/api/update") return json(await policy() || { min_build: 0, label: "" });
+  if (path === "/api/films" || path === "/api/coupons/check") {
+    const current2 = await policy(), build = request.headers.get("X-VoDub-Build");
+    if (current2 && (!numeric(build, 1, 2147483647) || +build < current2.min_build)) return json({ error: "update_required", ...current2 }, 426);
+    const bearer = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("Authorization") || "");
+    if (!bearer || !await Db.prepare("SELECT 1 FROM sessions WHERE session_hash=? AND expires>?").bind(await hash2(bearer[1]), now).first()) return json({ error: "unauthorized" }, 401);
+    if (path === "/api/films" && method === "GET") {
+      const after = (_a3 = url.searchParams.get("after")) != null ? _a3 : "0", genre = (_b3 = url.searchParams.get("genre")) != null ? _b3 : "", q = ((_c = url.searchParams.get("q")) != null ? _c : "").trim();
+      if (!numeric(after, 0, Number.MAX_SAFE_INTEGER) || q.length > 100 || genre && !genres.includes(genre)) return json({ error: "invalid_filter" }, 400);
+      const { results } = await Db.prepare("SELECT id,title,genre,summary,cover,media FROM films WHERE id>? AND (?='' OR genre=?) AND instr(lower(title),lower(?))>0 ORDER BY id LIMIT 25").bind(+after, genre, genre, q).all();
+      return json({ films: results, next: results.length === 25 ? results[24].id : null, genres });
+    }
+    if (path === "/api/coupons/check" && method === "POST") {
+      const form = await fields(), code = (_d = form == null ? void 0 : form.get("code")) == null ? void 0 : _d.trim().toUpperCase();
+      if (!validCode(code)) return json({ error: "invalid_code" }, 400);
+      const coupon = await Db.prepare("SELECT sku,percent,expires FROM coupons WHERE code_hash=? AND expires>? AND used<max_uses").bind(await hash2(code), now).first();
+      return coupon ? json({ ...coupon, redeemable: false }) : json({ error: "unavailable_code" }, 404);
+    }
+    return json({ error: "method_not_allowed" }, 405);
+  }
+  if (path !== "/" && !path.startsWith("/admin/")) return null;
+  if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 24) return response2("Admin is not configured", 503);
+  const redirect = (headers) => response2(null, 303, { Location: "/", ...headers });
+  const token = getCookie2(request, "admin");
+  const active = typeof token === "string" && /^[a-f0-9]{64}$/.test(token) && await Db.prepare("SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?").bind(await hash2(token), now).first();
+  if (method === "POST") {
+    if (request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
+    const data = await fields();
+    if (!data) return response2("Invalid form", 400);
+    if (path === "/admin/login") {
+      if (active) return redirect();
+      const ip = request.headers.get("CF-Connecting-IP");
+      if (!ip) return response2("Unavailable", 503);
+      const key = await hash2(`${env.ADMIN_PASSWORD}:${ip}`);
+      const limit = await Db.prepare(`INSERT INTO admin_attempts VALUES (?,1,?) ON CONFLICT(ip_hash) DO UPDATE SET tries=CASE WHEN expires<=? THEN 1 ELSE tries+1 END,expires=CASE WHEN expires<=? OR tries=4 THEN excluded.expires ELSE expires END WHERE expires<=? OR tries<5 RETURNING tries`).bind(key, now + 1800, now, now, now).first();
+      if (!limit) return response2("Try again later", 429, { "Retry-After": "1800" });
+      if (!constantMatch(await hash2((_e = data.get("password")) != null ? _e : ""), await hash2(env.ADMIN_PASSWORD))) {
+        return response2("Invalid credentials", 401);
+      }
+      const fresh = random2();
+      await Db.batch([Db.prepare("DELETE FROM admin_sessions WHERE expires<=?").bind(now), Db.prepare("DELETE FROM admin_attempts WHERE ip_hash=? OR expires<=?").bind(key, now), Db.prepare("INSERT INTO admin_sessions VALUES (?,?)").bind(await hash2(fresh), now + 1800)]);
+      return redirect({ "Set-Cookie": cookie2("admin", fresh, 1800) });
+    }
+    if (!active) return response2("Unauthorized", 401);
+    if (path === "/admin/logout") {
+      await Db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(await hash2(token)).run();
+      return redirect({ "Set-Cookie": cookie2("admin", "", 0) });
+    }
+    if (path === "/admin/update") {
+      const build = data.get("build"), label = (_f = data.get("label")) == null ? void 0 : _f.trim();
+      if (!numeric(build, 0, 2147483647) || !label || label.length > 40) return response2("Invalid version", 400);
+      await Db.prepare("INSERT INTO release_policy VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET min_build=excluded.min_build,label=excluded.label").bind(+build, label).run();
+    } else if (path === "/admin/coupon") {
+      const code = (_g = data.get("code")) == null ? void 0 : _g.trim().toUpperCase(), sku = data.get("sku"), percent = data.get("percent"), uses = data.get("uses"), hours = data.get("hours");
+      if (!validCode(code) || !products.includes(sku) || !numeric(percent, 1, 100) || !numeric(uses, 1, 1e5) || !numeric(hours, 1, 8760)) return response2("Invalid coupon", 400);
+      const result = await Db.prepare("INSERT INTO coupons (code_hash,hint,sku,percent,max_uses,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(code_hash) DO NOTHING").bind(await hash2(code), code.slice(-4), sku, +percent, +uses, now + 3600 * +hours).run();
+      if (!result.meta.changes) return response2("Code already exists", 409);
+    } else if (path === "/admin/coupon/delete") {
+      const key = data.get("key");
+      if (!/^[a-f0-9]{64}$/.test(key != null ? key : "")) return response2("Invalid code", 400);
+      await Db.prepare("DELETE FROM coupons WHERE code_hash=?").bind(key).run();
+    } else if (path === "/admin/film") {
+      const title = (_h = data.get("title")) == null ? void 0 : _h.trim(), summary = (_i = data.get("summary")) == null ? void 0 : _i.trim(), genre = data.get("genre"), cover = data.get("cover"), media = data.get("media");
+      if (!title || title.length > 160 || !summary || summary.length > 2e3 || !genres.includes(genre) || !secureUrl(cover) || !secureUrl(media)) return response2("Invalid film", 400);
+      await Db.prepare("INSERT INTO films (title,genre,summary,cover,media) VALUES (?,?,?,?,?)").bind(title, genre, summary, cover, media).run();
+    } else return response2("Not found", 404);
+    return redirect();
+  }
+  if (method !== "GET" || path !== "/") return response2("Not found", 404);
+  if (!active) return html("<form method=post action=/admin/login><label>\u0631\u0645\u0632 \u0645\u062F\u06CC\u0631\u06CC\u062A <input type=password name=password required autocomplete=current-password></label><button>\u0648\u0631\u0648\u062F</button></form>");
+  const current = await policy();
+  const { results: coupons } = await Db.prepare("SELECT * FROM coupons ORDER BY expires DESC LIMIT 100").all();
+  return html(`<form method=post action=/admin/logout><button>\u062E\u0631\u0648\u062C</button></form>
+  <form method=post action=/admin/update><h2>\u0622\u067E\u062F\u06CC\u062A</h2><label>\u062D\u062F\u0627\u0642\u0644 versionCode <input name=build type=number min=0 value="${(_j = current == null ? void 0 : current.min_build) != null ? _j : 0}" required></label><label>\u0646\u0627\u0645 \u0646\u0633\u062E\u0647 <input name=label value="${escape((_k = current == null ? void 0 : current.label) != null ? _k : "")}" required></label><button>\u0630\u062E\u06CC\u0631\u0647</button></form>
+  <form method=post action=/admin/coupon><h2>\u062A\u062E\u0641\u06CC\u0641\u200C\u0647\u0627</h2><select name=sku>${options(products)}</select><input name=code placeholder="\u06A9\u062F" required><input name=percent type=number min=1 max=100 placeholder="\u062F\u0631\u0635\u062F" required><input name=uses type=number min=1 placeholder="\u062A\u0639\u062F\u0627\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647" required><input name=hours type=number min=1 placeholder="\u0627\u0639\u062A\u0628\u0627\u0631 \u0628\u0647 \u0633\u0627\u0639\u062A" required><button>\u0627\u0641\u0632\u0648\u062F\u0646</button></form>
+  ${coupons.map((c) => `<form method=post action=/admin/coupon/delete>\u2026${escape(c.hint)} \xB7 ${escape(c.sku)} \xB7 ${c.percent}% \xB7 ${c.used}/${c.max_uses} \xB7 ${new Date(c.expires * 1e3).toISOString()}<input type=hidden name=key value="${escape(c.code_hash)}"><button>\u062D\u0630\u0641</button></form>`).join("")}
+  <form method=post action=/admin/film><h2>\u0641\u06CC\u0644\u0645\u200C\u0647\u0627</h2><input name=title placeholder="\u0639\u0646\u0648\u0627\u0646" required><select name=genre>${options(genres)}</select><textarea name=summary placeholder="\u062E\u0644\u0627\u0635\u0647" required></textarea><input type=url name=cover placeholder="\u0644\u06CC\u0646\u06A9 HTTPS \u06A9\u0627\u0648\u0631" required><input type=url name=media placeholder="\u0644\u06CC\u0646\u06A9 HTTPS \u0641\u06CC\u0644\u0645" required><button>\u0627\u0641\u0632\u0648\u062F\u0646</button></form>`);
+}
+
 // worker-source.mjs
 var keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
 var random = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -1497,6 +1623,8 @@ var worker_source_default = {
       if (request.method === "GET" && url.pathname === "/health") return response("ok");
       const origin = new URL(env.PUBLIC_ORIGIN).origin;
       if (url.origin !== origin) return response("Wrong origin", 400);
+      const managed = await control(request, env, url, { hash, random, cookie, getCookie, response });
+      if (managed) return managed;
       if (request.method === "POST" && url.pathname === "/api/purchases/verify") {
         return response(
           JSON.stringify({ error: "purchase_verification_not_configured" }),

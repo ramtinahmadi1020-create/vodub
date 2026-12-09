@@ -1,4 +1,5 @@
 import { jwtVerify, createRemoteJWKSet } from 'jose';
+import { control } from "./control.mjs";
 
 const keys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const random = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
@@ -19,6 +20,8 @@ export default {
       if (request.method === 'GET' && url.pathname === '/health') return response('ok');
       const origin = new URL(env.PUBLIC_ORIGIN).origin;
       if (url.origin !== origin) return response('Wrong origin', 400);
+      const managed = await control(request, env, url, {hash, random, cookie, getCookie, response});
+      if (managed) return managed;
       // Reserved contract only: provider verification and entitlement writes are not configured.
       if (request.method === 'POST' && url.pathname === '/api/purchases/verify') {
         return response(JSON.stringify({ error: 'purchase_verification_not_configured' }), 503,

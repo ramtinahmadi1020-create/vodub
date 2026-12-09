@@ -46,3 +46,47 @@ test('mobile logout requires bearer and deletes only the hashed session', async 
   assert.match(bound, /^[a-f0-9]{64}$/);
   assert.notEqual(bound, token);
 });
+
+test('Android exchange binds the code to its verifier and rejects replay', async () => {
+  const digest = async value => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))).toString('hex');
+  const code = 'a'.repeat(64), verifier = 'b'.repeat(64);
+  const expected = [await digest(code), await digest(verifier)];
+  let consumed = false, stored;
+  const DB = { prepare: sql => ({bind: (...args) => ({
+    first: async () => {
+      assert.match(sql, /DELETE FROM android_codes WHERE code_hash = \? AND challenge = \? AND expires > \? RETURNING google_sub/);
+      if (consumed || args[0] !== expected[0] || args[1] !== expected[1]) return null;
+      consumed = true;
+      return {google_sub: 'test-subject'};
+    },
+    run: async () => { assert.match(sql, /INSERT INTO sessions/); stored = args; },
+  })}) };
+  const exchange = proof => worker.fetch(request('/api/auth/android/exchange', {
+    method: 'POST', body: JSON.stringify({code, verifier: proof}),
+  }), {...env, DB});
+  assert.equal((await exchange('c'.repeat(64))).status, 401);
+  const result = await exchange(verifier);
+  assert.equal(result.status, 200);
+  const {session} = await result.json();
+  assert.deepEqual(stored.slice(0, 2), [await digest(session), 'test-subject']);
+  assert.equal((await exchange(verifier)).status, 401);
+});
+
+test('update policy blocks older builds from catalog before session lookup', async () => {
+  const policy = {min_build: 13, label: '1.2.6'};
+  const DB = {prepare(sql) { assert.match(sql, /FROM release_policy/); return {first: async () => policy}; }};
+  const config = {...env, DB};
+  assert.deepEqual(await (await worker.fetch(request('/api/update'),config)).json(),policy);
+  const result = await worker.fetch(request('/api/films',{headers:{'X-VoDub-Build':'12'}}),config);
+  assert.equal(result.status,426);
+  assert.equal((await result.json()).error,'update_required');
+});
+
+test('admin is disabled without a password and refuses cross-origin POST', async () => {
+  assert.equal((await worker.fetch(request('/'),env)).status,503);
+  const config = {...env,ADMIN_PASSWORD:'example-test-password-24-characters'};
+  const page = await worker.fetch(request('/'),config);
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/type=password/);
+  assert.equal((await worker.fetch(request('/admin/update',{method:'POST',headers:{Origin:'https://example.invalid'}}),config)).status,403);
+});
