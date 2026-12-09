@@ -335,7 +335,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         LinearLayout content = scroll();
         TextView avatar = text("✓", 32, FG);
         avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(panel(0xff25292e));
+        avatar.setBackground(panel(0xff25292e, 16));
         avatar.setHeight(d(72));
         add(content, avatar);
         add(content, text("Signed in with Google", 18, FG));
