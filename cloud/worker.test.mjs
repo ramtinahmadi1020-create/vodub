@@ -117,7 +117,7 @@ test('catalog management requires admin, escapes titles, and deletes series only
 });
 
 test('profile reads the bearer account only and does not expose the Google identifier', async () => {
-  const DB = {prepare(sql) { return {bind: (...args) => ({
+  const DB = {prepare(sql) { return {first: async () => { assert.match(sql,/FROM release_policy/); return null; }, bind: (...args) => ({
     first: async () => {
       if (sql.includes('release_policy')) return null;
       if (sql.includes('FROM sessions')) return {google_sub:'session-account'};
