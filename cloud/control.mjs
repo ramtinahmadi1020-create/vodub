@@ -1,3 +1,4 @@
+import { catalogAdmin } from "./catalog-admin.mjs";
 const products = ['vodub_pass_1m','vodub_pass_3m','vodub_pass_6m','vodub_pass_12m'];
 const genres = ['Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Family','Fantasy','History','Horror','Music','Mystery','Romance','Science Fiction','Sport','Thriller','War','Western'];
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -63,6 +64,11 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
   const redirect = headers => response(null,303,{Location:'/',...headers});
   const token=getCookie(request,'admin');
   const active=typeof token==='string' && /^[a-f0-9]{64}$/.test(token) && await Db.prepare('SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?').bind(await hash(token),now).first();
+  if(path==='/admin/catalog' || path.startsWith('/admin/catalog/')) {
+    if(!active) return response('Unauthorized',401);
+    if(method==='POST' && request.headers.get('Origin')!==url.origin) return response('Forbidden',403);
+    return catalogAdmin(request,url,Db,{html,response,escape,fields,genres,secureUrl});
+  }
   if(method==='POST') {
     if(request.headers.get('Origin')!==url.origin) return response('Forbidden',403);
     const data=await fields(); if(!data) return response('Invalid form',400);
@@ -132,7 +138,7 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
   <form method=post action=/admin/update><h2>آپدیت</h2><label>نسخهٔ مجاز (versionCode؛ صفر یعنی غیرفعال) <input name=build type=number min=0 value="${current?.min_build ?? 0}" required></label><button>ذخیره</button></form>
   <form method=post action=/admin/coupon><h2>تخفیف‌ها</h2><select name=sku>${options(products)}</select><input name=code placeholder="کد" required><p>هدیهٔ اشتراک کامل، بدون پرداخت</p><input name=uses type=number min=1 placeholder="تعداد استفاده" required><input name=hours type=number min=1 placeholder="اعتبار به ساعت" required><button>افزودن</button></form>
   ${coupons.map(c=>`<form method=post action=/admin/coupon/delete>…${escape(c.hint)} · ${escape(c.sku)} · ${c.percent}% · ${c.used}/${c.max_uses} · ${new Date(c.expires*1000).toISOString()}<input type=hidden name=key value="${escape(c.code_hash)}"><button>حذف</button></form>`).join('')}
-  <section><h2>فیلم و سریال</h2><a href="/">فیلم</a> · <a href="/?mode=episode">قسمت سریال</a>${episodeMode ? ' · <a href="/?mode=episode&amp;series=new">سریال جدید</a>' : ''}</section>
+  <section><h2>فیلم و سریال</h2><p><a href="/admin/catalog">جست‌وجو، ویرایش و حذف فیلم و سریال</a></p><a href="/">فیلم</a> · <a href="/?mode=episode">قسمت سریال</a>${episodeMode ? ' · <a href="/?mode=episode&amp;series=new">سریال جدید</a>' : ''}</section>
   <form method=post action=/admin/film><input type=hidden name=kind value="${episodeMode?'episode':'film'}">
   ${episodeMode ? `<label>سریال ${newSeries ? '<input type=hidden name=series value=new><input name=series_name placeholder="نام سریال جدید" required>' : `<select name=series required><option value="">انتخاب سریال</option>${series.map(s=>`<option value="${s.id}">${escape(s.name)}</option>`).join('')}</select>`}</label><label>شمارهٔ قسمت <input name=episode type=number min=1 required></label>` : ''}<input name=title placeholder="عنوان" required><select name=genre>${options(genres)}</select><textarea name=summary placeholder="خلاصه" required></textarea><input type=url name=cover placeholder="لینک HTTPS کاور" required><input type=url name=media placeholder="لینک HTTPS فیلم" required><button>افزودن</button></form>`);
 }

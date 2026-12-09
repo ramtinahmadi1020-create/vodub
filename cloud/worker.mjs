@@ -1472,6 +1472,82 @@ function createRemoteJWKSet(url, options2) {
   return remoteJWKSet;
 }
 
+// catalog-admin.mjs
+var tables = { film: "films", series: "series", episode: "episodes" };
+var labels = { film: "\u0641\u06CC\u0644\u0645", series: "\u0633\u0631\u06CC\u0627\u0644", episode: "\u0642\u0633\u0645\u062A" };
+var integer = (s) => typeof s === "string" && /^[1-9]\d*$/.test(s) && Number.isSafeInteger(+s);
+var entryType = (kind) => Object.hasOwn(tables, kind);
+async function catalogAdmin(request, url, db, ctx) {
+  var _a3, _b3, _c, _d;
+  const { html, response: response2, escape: escape2, fields, genres: genres2, secureUrl: secureUrl2 } = ctx;
+  const path = url.pathname;
+  const home = '<p><a href="/">\u067E\u0646\u0644 \u0627\u0635\u0644\u06CC</a> \xB7 <a href="/admin/catalog">\u0645\u062F\u06CC\u0631\u06CC\u062A \u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</a></p>';
+  const page = (body) => html(home + body);
+  const action = (verb2, kind2, id2) => `/admin/catalog/${verb2}?kind=${kind2}&amp;id=${id2}`;
+  const links = (kind2, id2) => `<a href="${action("edit", kind2, id2)}">\u0648\u06CC\u0631\u0627\u06CC\u0634</a> \xB7 <a href="${action("delete", kind2, id2)}">\u062D\u0630\u0641</a>`;
+  if (request.method === "GET" && path === "/admin/catalog") {
+    const view = url.searchParams.get("view") || "film";
+    if (view !== "film" && view !== "series" && view !== "episode") return response2("Invalid view", 400);
+    const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
+    const after = url.searchParams.get("after") || "0";
+    const parent = url.searchParams.get("series") || "";
+    if (after !== "0" && !integer(after) || parent && !integer(parent)) return response2("Invalid page", 400);
+    const rows = view === "film" ? await db.prepare("SELECT id,title FROM films WHERE id>? AND instr(lower(title),lower(?))>0 ORDER BY id LIMIT 26").bind(+after, q).all() : view === "series" ? await db.prepare("SELECT id,name FROM series WHERE id>? AND instr(lower(name),lower(?))>0 ORDER BY id LIMIT 26").bind(+after, q).all() : await db.prepare(`SELECT e.id,e.title,e.episode,s.name FROM episodes e JOIN series s ON s.id=e.series_id
+          WHERE e.id>? AND (?=0 OR e.series_id=?) AND (instr(lower(e.title),lower(?))>0 OR instr(lower(s.name),lower(?))>0 OR cast(e.episode as text)=?) ORDER BY e.id LIMIT 26`).bind(+after, +parent, +parent, q, q, q).all();
+    const entries = rows.results.slice(0, 25);
+    const next = entries.length === 25 && rows.results.length > 25 ? `<p><a href="/admin/catalog?view=${view}&amp;series=${parent}&amp;q=${encodeURIComponent(q)}&amp;after=${entries[24].id}">\u0635\u0641\u062D\u0647\u0654 \u0628\u0639\u062F</a></p>` : "";
+    return page(`<h2>\u0645\u062F\u06CC\u0631\u06CC\u062A \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF: ${labels[view]}</h2><p><a href="/admin/catalog?view=film">\u0641\u06CC\u0644\u0645\u200C\u0647\u0627</a> \xB7 <a href="/admin/catalog?view=series">\u0633\u0631\u06CC\u0627\u0644\u200C\u0647\u0627</a> \xB7 <a href="/admin/catalog?view=episode">\u0647\u0645\u0647\u0654 \u0642\u0633\u0645\u062A\u200C\u0647\u0627</a></p>
+      <form method=get action=/admin/catalog><input type=hidden name=view value="${view}"><input type=hidden name=series value="${parent}"><input name=q maxlength=120 placeholder="\u062C\u0633\u062A\u200C\u0648\u062C\u0648" value="${escape2(q)}"><button>\u062C\u0633\u062A\u200C\u0648\u062C\u0648</button></form>
+      ${entries.length ? entries.map((row2) => {
+      var _a4;
+      return `<section><strong>${escape2((_a4 = row2.title) != null ? _a4 : row2.name)}</strong>${view === "episode" ? ` \xB7 ${escape2(row2.name)} \xB7 \u0642\u0633\u0645\u062A ${row2.episode}` : ""}<p>${links(view, row2.id)}${view === "series" ? ` \xB7 <a href="/admin/catalog?view=episode&amp;series=${row2.id}">\u062F\u06CC\u062F\u0646 \u0642\u0633\u0645\u062A\u200C\u0647\u0627</a>` : ""}</p></section>`;
+    }).join("") : "<p>\u0646\u062A\u06CC\u062C\u0647\u200C\u0627\u06CC \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F.</p>"}${next}`);
+  }
+  const verb = path.slice("/admin/catalog/".length);
+  if (verb !== "edit" && verb !== "delete") return response2("Not found", 404);
+  const kind = url.searchParams.get("kind"), id = url.searchParams.get("id");
+  if (!entryType(kind) || !integer(id)) return response2("Invalid item", 400);
+  const table = tables[kind];
+  const row = await db.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(+id).first();
+  if (!row) return response2("Not found", 404);
+  if (request.method === "GET") {
+    if (verb === "delete") return page(`<form method=post action="${action(verb, kind, id)}"><h2>\u062D\u0630\u0641 ${labels[kind]}: ${escape2((_a3 = row.title) != null ? _a3 : row.name)}</h2><p>${kind === "series" ? "\u0628\u0627 \u062D\u0630\u0641 \u0633\u0631\u06CC\u0627\u0644\u060C \u0647\u0645\u0647\u0654 \u0642\u0633\u0645\u062A\u200C\u0647\u0627\u06CC \u0622\u0646 \u0647\u0645 \u062D\u0630\u0641 \u0645\u06CC\u200C\u0634\u0648\u0646\u062F." : "\u0627\u06CC\u0646 \u0645\u0648\u0631\u062F \u0627\u0632 \u06A9\u0627\u062A\u0627\u0644\u0648\u06AF \u062D\u0630\u0641 \u0645\u06CC\u200C\u0634\u0648\u062F."}</p><button name=confirm value=yes>\u062A\u0623\u06CC\u06CC\u062F \u062D\u0630\u0641</button></form>`);
+    const editor = kind === "series" ? `<label>\u0646\u0627\u0645 \u0633\u0631\u06CC\u0627\u0644 <input name=name required maxlength=160 value="${escape2(row.name)}"></label>` : `
+      ${kind === "episode" ? `<label>\u0634\u0645\u0627\u0631\u0647\u0654 \u0642\u0633\u0645\u062A <input name=episode type=number min=1 max=100000 required value="${row.episode}"></label>` : ""}
+      <label>\u0639\u0646\u0648\u0627\u0646 <input name=title required maxlength=160 value="${escape2(row.title)}"></label>
+      <label>\u0698\u0627\u0646\u0631 <select name=genre>${genres2.map((v) => `<option${v === row.genre ? " selected" : ""}>${escape2(v)}</option>`).join("")}</select></label>
+      <label>\u062E\u0644\u0627\u0635\u0647 <textarea name=summary required maxlength=2000>${escape2(row.summary)}</textarea></label>
+      <label>\u0644\u06CC\u0646\u06A9 \u06A9\u0627\u0648\u0631 <input name=cover type=url required value="${escape2(row.cover)}"></label>
+      <label>\u0644\u06CC\u0646\u06A9 \u067E\u062E\u0634 <input name=media type=url required value="${escape2(row.media)}"></label>`;
+    return page(`<form method=post action="${action(verb, kind, id)}"><h2>\u0648\u06CC\u0631\u0627\u06CC\u0634 ${labels[kind]}</h2>${editor}<button>\u0630\u062E\u06CC\u0631\u0647</button></form>`);
+  }
+  if (request.method !== "POST") return response2("Method not allowed", 405);
+  const data = await fields();
+  if (!data) return response2("Invalid form", 400);
+  const back = () => response2(null, 303, { Location: `/admin/catalog?view=${kind}${kind === "episode" ? `&series=${row.series_id}` : ""}` });
+  if (verb === "delete") {
+    if (data.get("confirm") !== "yes") return response2("Confirmation required", 400);
+    if (kind === "series") await db.batch([db.prepare("DELETE FROM episodes WHERE series_id=?").bind(+id), db.prepare("DELETE FROM series WHERE id=?").bind(+id)]);
+    else await db.prepare(`DELETE FROM ${table} WHERE id=?`).bind(+id).run();
+    return back();
+  }
+  let result;
+  if (kind === "series") {
+    const name = (_b3 = data.get("name")) == null ? void 0 : _b3.trim();
+    if (!name || name.length > 160) return response2("Invalid series name", 400);
+    result = await db.prepare("UPDATE OR IGNORE series SET name=? WHERE id=?").bind(name, +id).run();
+  } else {
+    const title = (_c = data.get("title")) == null ? void 0 : _c.trim(), summary = (_d = data.get("summary")) == null ? void 0 : _d.trim(), genre = data.get("genre"), cover = data.get("cover"), media = data.get("media");
+    if (!title || title.length > 160 || !summary || summary.length > 2e3 || !genres2.includes(genre) || !secureUrl2(cover) || !secureUrl2(media)) return response2("Invalid content", 400);
+    if (kind === "episode") {
+      const episode = data.get("episode");
+      if (!integer(episode) || +episode > 1e5) return response2("Invalid episode", 400);
+      result = await db.prepare("UPDATE OR IGNORE episodes SET title=?,genre=?,summary=?,cover=?,media=?,episode=? WHERE id=?").bind(title, genre, summary, cover, media, +episode, +id).run();
+    } else result = await db.prepare("UPDATE films SET title=?,genre=?,summary=?,cover=?,media=? WHERE id=?").bind(title, genre, summary, cover, media, +id).run();
+  }
+  return result.meta.changes ? back() : response2("Item no longer exists or conflicts with another item", 409);
+}
+
 // control.mjs
 var products = ["vodub_pass_1m", "vodub_pass_3m", "vodub_pass_6m", "vodub_pass_12m"];
 var genres = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "Sport", "Thriller", "War", "Western"];
@@ -1560,6 +1636,11 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
   const redirect = (headers) => response2(null, 303, { Location: "/", ...headers });
   const token = getCookie2(request, "admin");
   const active = typeof token === "string" && /^[a-f0-9]{64}$/.test(token) && await Db.prepare("SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?").bind(await hash2(token), now).first();
+  if (path === "/admin/catalog" || path.startsWith("/admin/catalog/")) {
+    if (!active) return response2("Unauthorized", 401);
+    if (method === "POST" && request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
+    return catalogAdmin(request, url, Db, { html, response: response2, escape, fields, genres, secureUrl });
+  }
   if (method === "POST") {
     if (request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
     const data = await fields();
@@ -1632,7 +1713,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
   <form method=post action=/admin/update><h2>\u0622\u067E\u062F\u06CC\u062A</h2><label>\u0646\u0633\u062E\u0647\u0654 \u0645\u062C\u0627\u0632 (versionCode\u061B \u0635\u0641\u0631 \u06CC\u0639\u0646\u06CC \u063A\u06CC\u0631\u0641\u0639\u0627\u0644) <input name=build type=number min=0 value="${(_n = current == null ? void 0 : current.min_build) != null ? _n : 0}" required></label><button>\u0630\u062E\u06CC\u0631\u0647</button></form>
   <form method=post action=/admin/coupon><h2>\u062A\u062E\u0641\u06CC\u0641\u200C\u0647\u0627</h2><select name=sku>${options(products)}</select><input name=code placeholder="\u06A9\u062F" required><p>\u0647\u062F\u06CC\u0647\u0654 \u0627\u0634\u062A\u0631\u0627\u06A9 \u06A9\u0627\u0645\u0644\u060C \u0628\u062F\u0648\u0646 \u067E\u0631\u062F\u0627\u062E\u062A</p><input name=uses type=number min=1 placeholder="\u062A\u0639\u062F\u0627\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647" required><input name=hours type=number min=1 placeholder="\u0627\u0639\u062A\u0628\u0627\u0631 \u0628\u0647 \u0633\u0627\u0639\u062A" required><button>\u0627\u0641\u0632\u0648\u062F\u0646</button></form>
   ${coupons.map((c) => `<form method=post action=/admin/coupon/delete>\u2026${escape(c.hint)} \xB7 ${escape(c.sku)} \xB7 ${c.percent}% \xB7 ${c.used}/${c.max_uses} \xB7 ${new Date(c.expires * 1e3).toISOString()}<input type=hidden name=key value="${escape(c.code_hash)}"><button>\u062D\u0630\u0641</button></form>`).join("")}
-  <section><h2>\u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</h2><a href="/">\u0641\u06CC\u0644\u0645</a> \xB7 <a href="/?mode=episode">\u0642\u0633\u0645\u062A \u0633\u0631\u06CC\u0627\u0644</a>${episodeMode ? ' \xB7 <a href="/?mode=episode&amp;series=new">\u0633\u0631\u06CC\u0627\u0644 \u062C\u062F\u06CC\u062F</a>' : ""}</section>
+  <section><h2>\u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</h2><p><a href="/admin/catalog">\u062C\u0633\u062A\u200C\u0648\u062C\u0648\u060C \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0648 \u062D\u0630\u0641 \u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</a></p><a href="/">\u0641\u06CC\u0644\u0645</a> \xB7 <a href="/?mode=episode">\u0642\u0633\u0645\u062A \u0633\u0631\u06CC\u0627\u0644</a>${episodeMode ? ' \xB7 <a href="/?mode=episode&amp;series=new">\u0633\u0631\u06CC\u0627\u0644 \u062C\u062F\u06CC\u062F</a>' : ""}</section>
   <form method=post action=/admin/film><input type=hidden name=kind value="${episodeMode ? "episode" : "film"}">
   ${episodeMode ? `<label>\u0633\u0631\u06CC\u0627\u0644 ${newSeries ? '<input type=hidden name=series value=new><input name=series_name placeholder="\u0646\u0627\u0645 \u0633\u0631\u06CC\u0627\u0644 \u062C\u062F\u06CC\u062F" required>' : `<select name=series required><option value="">\u0627\u0646\u062A\u062E\u0627\u0628 \u0633\u0631\u06CC\u0627\u0644</option>${series.map((s) => `<option value="${s.id}">${escape(s.name)}</option>`).join("")}</select>`}</label><label>\u0634\u0645\u0627\u0631\u0647\u0654 \u0642\u0633\u0645\u062A <input name=episode type=number min=1 required></label>` : ""}<input name=title placeholder="\u0639\u0646\u0648\u0627\u0646" required><select name=genre>${options(genres)}</select><textarea name=summary placeholder="\u062E\u0644\u0627\u0635\u0647" required></textarea><input type=url name=cover placeholder="\u0644\u06CC\u0646\u06A9 HTTPS \u06A9\u0627\u0648\u0631" required><input type=url name=media placeholder="\u0644\u06CC\u0646\u06A9 HTTPS \u0641\u06CC\u0644\u0645" required><button>\u0627\u0641\u0632\u0648\u062F\u0646</button></form>`);
 }

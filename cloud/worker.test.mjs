@@ -91,3 +91,27 @@ test('admin is disabled without a password and refuses cross-origin POST', async
   assert.match(await page.text(),/type=password/);
   assert.equal((await worker.fetch(request('/admin/update',{method:'POST',headers:{Origin:'https://example.invalid'}}),config)).status,403);
 });
+
+test('catalog management requires admin, escapes titles, and deletes series only after confirmed same-origin POST', async () => {
+  const prepared = [], deletes = [];
+  const config = {...env, ADMIN_PASSWORD:'example-test-password-24-characters', DB:{
+    prepare(sql) { prepared.push(sql); return {bind: (...args) => ({sql,args,
+      first: async () => sql.includes('admin_sessions') ? {active:1} : {id:7,name:'<test>'},
+      all: async () => ({results:[{id:7,name:'<test>'}]}),
+    })}; },
+    async batch(stmts) { deletes.push(...stmts); },
+  }};
+  assert.equal((await worker.fetch(request('/admin/catalog'),config)).status,401);
+  assert.equal(prepared.length,0);
+  const headers = {Cookie:`__Host-admin=${'a'.repeat(64)}`};
+  const listing = await worker.fetch(request('/admin/catalog?view=series&q=test',{headers}),config);
+  assert.match(await listing.text(), /&lt;test&gt;/);
+  const path = '/admin/catalog/delete?kind=series&id=7';
+  assert.equal((await worker.fetch(request(path,{headers}),config)).status,200);
+  assert.equal(deletes.length,0);
+  const post = origin => request(path,{method:'POST',headers:{...headers,Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:'confirm=yes'});
+  assert.equal((await worker.fetch(post('https://other.invalid'),config)).status,403);
+  assert.equal(deletes.length,0);
+  assert.equal((await worker.fetch(post(new URL(request('/').url).origin),config)).status,303);
+  assert.deepEqual(deletes.map(s=>[s.sql,s.args]),[['DELETE FROM episodes WHERE series_id=?',[7]],['DELETE FROM series WHERE id=?',[7]]]);
+});
