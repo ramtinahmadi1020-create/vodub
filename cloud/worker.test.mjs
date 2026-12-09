@@ -31,3 +31,18 @@ test('mobile endpoints reject requests without a valid code or bearer', async ()
   assert.equal((await worker.fetch(request('/auth/google?android_challenge=bad'), env)).status, 400);
   assert.equal((await worker.fetch(request('/api/auth/android/exchange', {method: 'POST', body: '{}'}), env)).status, 400);
 });
+
+test('mobile logout requires bearer and deletes only the hashed session', async () => {
+  const path = '/api/session/revoke';
+  assert.equal((await worker.fetch(request(path, {method: 'POST'}), env)).status, 401);
+  let bound;
+  const DB = { prepare: sql => {
+    assert.equal(sql, 'DELETE FROM sessions WHERE session_hash = ?');
+    return { bind: value => { bound = value; return { run: async () => {} }; } };
+  } };
+  const token = 'b'.repeat(64);
+  const result = await worker.fetch(request(path, {method: 'POST', headers: {Authorization: `Bearer ${token}`}}), {...env, DB});
+  assert.equal(result.status, 204);
+  assert.match(bound, /^[a-f0-9]{64}$/);
+  assert.notEqual(bound, token);
+});

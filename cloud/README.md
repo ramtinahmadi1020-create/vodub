@@ -44,3 +44,5 @@ The Android subscription page has an opt-in local preview, off by default. Simul
 1. Run `android-auth.sql` in the existing D1 console; do not drop existing tables.
 2. Redeploy the updated, bundled `worker.mjs`. The Google redirect URI and environment variables are unchanged. Browser registration still passes through `/account`.
 3. Build Android with `-PvodubCloudLogin=true` to turn on the staging account gate. Default builds remain unchanged while staging is tested. Sign-in uses an external browser, then the user taps Return to VoDub. The app exchanges a two-minute, one-time code bound to its locally generated verifier. A cold start checks the saved seven-day session online; local playback after authentication does not need the server. Devices without a browser need a separate TV sign-in flow.
+
+Release builds require sign-in; debug builds opt in with `-PvodubCloudLogin=true`. The app can sign out locally and attempts to revoke the saved session remotely when online. A failed offline revocation does not prevent local logout. The updated Worker adds `/api/session/revoke`; no additional D1 migration or Google configuration change is needed.

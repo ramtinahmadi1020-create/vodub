@@ -24,6 +24,12 @@ export default {
         return response(JSON.stringify({ error: 'purchase_verification_not_configured' }), 503,
           { 'Content-Type': 'application/json; charset=utf-8' });
       }
+      if (request.method === 'POST' && url.pathname === '/api/session/revoke') {
+        const match = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
+        if (!match) return response('Unauthorized', 401);
+        await env.DB.prepare('DELETE FROM sessions WHERE session_hash = ?').bind(await hash(match[1])).run();
+        return response(null, 204);
+      }
       if (request.method === 'GET' && url.pathname === '/api/session') {
         const match = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
         if (!match) return response('Unauthorized', 401);
