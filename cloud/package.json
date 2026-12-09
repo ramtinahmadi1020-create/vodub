@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "node --check worker-source.mjs && node --check worker.mjs",
-    "bundle": "esbuild worker-source.mjs --bundle --format=esm --platform=browser --legal-comments=eof --outfile=worker.mjs"
+    "bundle": "esbuild worker-source.mjs --bundle --format=esm --platform=browser --legal-comments=eof --define:Uint8Array.fromBase64=undefined --define:Error.captureStackTrace=undefined --minify-syntax --outfile=worker.mjs"
   },
   "dependencies": {
     "jose": "6.1.3"
