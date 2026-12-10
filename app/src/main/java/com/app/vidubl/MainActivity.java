@@ -107,6 +107,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private void add(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=d(10);parent.addView(v,p);}
+    private final int tvOpenFocusId = View.generateViewId();
     private final int tvSettingsFocusId = View.generateViewId();
     private void startScreen(String name,String title){
         setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(persian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(tvMode ? 36 : 16),d(tvMode ? 24 : 12),d(tvMode ? 36 : 16),d(tvMode ? 24 : 6));setContentView(root);
@@ -114,8 +115,37 @@ public final class MainActivity extends Activity implements Speech.Host {
         if(!name.equals("library") && !name.equals("login") && !name.equals("guest") && !name.equals("update"))top.addView(button("Back", name.equals("film") ? this::showFilms : name.equals("settings") ? this::leaveSettings : name.equals("voices") ? (authenticated ? this::showProfile : this::showSettings) : name.equals("subscriptions") && authenticated ? this::showProfile : this::showLibrary));
         TextView heading=text(title,23,FG);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setGravity(Gravity.CENTER);
         top.addView(heading,new LinearLayout.LayoutParams(0,d(52),1));
-        if(name.equals("library")){Button settings=button(tvMode ? "Settings" : "⚙",this::showSettings);settings.setContentDescription(tr("Settings"));if(tvMode)settings.setId(tvSettingsFocusId);top.addView(button("Profile", this::showProfile));top.addView(settings);}
+        if (name.equals("library")) {
+            Button settings = button(tvMode ? "Settings" : "", this::showSettings);
+            settings.setContentDescription(tr("Settings"));
+            Button profile = button(tvMode ? "Profile" : "", this::showProfile);
+            profile.setContentDescription(tr("Profile"));
+            icon(settings, android.R.drawable.ic_menu_preferences);
+            icon(profile, android.R.drawable.ic_menu_myplaces);
+            if (tvMode) {
+                settings.setId(tvSettingsFocusId);
+                settings.setFocusableInTouchMode(true);
+                settings.setNextFocusDownId(tvOpenFocusId);
+            }
+            top.addView(profile);
+            top.addView(settings);
+        }
         add(root,top);
+    }
+    private void icon(Button button, int resource) {
+        android.graphics.drawable.Drawable drawable = getDrawable(resource);
+        if (drawable == null) return;
+        drawable = drawable.mutate();
+        drawable.setTint(FG);
+        drawable.setBounds(0, 0, d(22), d(22));
+        if (tvMode) {
+            button.setCompoundDrawablesRelative(drawable, null, null, null);
+            button.setCompoundDrawablePadding(d(6));
+        } else {
+            button.setCompoundDrawables(null, drawable, null, null);
+            button.setGravity(Gravity.CENTER);
+            button.setPadding(d(9), d(12), d(9), 0);
+        }
     }
     private LinearLayout scroll(){ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=column();sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));return content;}
     private long watchingSince = -1;
@@ -450,6 +480,8 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (tvMode) {
             add(root, button("Browse TV videos", this::browseTvVideos));
             add(root, text("Use the remote arrows and OK to select. Press Back to return.", 16, MUTED));
+            open.setId(tvOpenFocusId);
+            open.setFocusableInTouchMode(true);
             open.setNextFocusUpId(tvSettingsFocusId);
             open.requestFocus();
         }
@@ -905,6 +937,13 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (tvMode && "library".equals(screen) && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
+            View focused = getCurrentFocus();
+            if ((focused == null || focused.getId() == tvOpenFocusId) && event.getAction() == KeyEvent.ACTION_DOWN) {
+                View settings = findViewById(tvSettingsFocusId);
+                if (settings != null && settings.requestFocus()) return true;
+            }
+        }
         if (player == null || playerView == null || !screen.equals("player")) return super.dispatchKeyEvent(event);
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
