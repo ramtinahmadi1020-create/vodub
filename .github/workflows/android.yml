@@ -28,3 +28,10 @@ jobs:
           name: vodubv1.0.0
           path: artifact/vodubv1.0.0.apk
           # Retry build
+      - name: Build unsigned release for local publisher signing
+        run: bash scripts/build-release-unsigned.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidubl-1.2.6-aligned-unsigned
+          path: vidubl-1.2.6-aligned-unsigned.apk
+          if-no-files-found: error
