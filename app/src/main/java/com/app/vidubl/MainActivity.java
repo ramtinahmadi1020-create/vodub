@@ -157,7 +157,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private boolean voiceAllowed(VoiceModel voice) {
         return voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
     }
-    private boolean previewEnabled() { return BuildConfig.DEBUG && prefs.getBoolean("commercePreview", false); }
+    private boolean previewEnabled() { return BuildConfig.DEBUG && !BuildConfig.CLOUD_LOGIN_REQUIRED && prefs.getBoolean("commercePreview", false); }
     private boolean trialEnabled() { return BuildConfig.CLOUD_LOGIN_REQUIRED || previewEnabled(); }
     private boolean accessActive(long now) { return (authenticated && SystemClock.elapsedRealtime() < cloudExpiryElapsed) || (previewEnabled() && prefs.getLong("previewExpiry", 0) > now); }
     private long quotaLeft(long now) {
@@ -453,7 +453,10 @@ public final class MainActivity extends Activity implements Speech.Host {
         add(list, text(store == BillingCatalog.Store.UNSUPPORTED ? "Install from Myket to purchase." :
             (store == BillingCatalog.Store.MYKET ? "Myket" : "Cafe Bazaar"), 18, FG));
         add(list, text("Purchases are not enabled yet.", 15, MUTED));
-        if (!BuildConfig.DEBUG) return;
+        if (!BuildConfig.DEBUG || BuildConfig.CLOUD_LOGIN_REQUIRED) {
+            add(list, button("Buy subscription", () -> error("In-app purchases are being prepared.")));
+            return;
+        }
         toggle(list, "Enable local commerce preview", "commercePreview", false);
         add(list, text("Preview only: no payment is collected.", 15, MUTED));
         subscriptionClock = text("No preview subscription", 18, FG);
@@ -1131,7 +1134,9 @@ public final class MainActivity extends Activity implements Speech.Host {
                 }
                 add(list, text(tr("Purchase pending store setup") + " · 10,000 " + tr("toman"), 14, MUTED));
                 if (tvMode) add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 14, MUTED));
-                if (BuildConfig.DEBUG && !tvMode) add(list, button("Preview model purchase", () -> {
+                if (!tvMode && (!BuildConfig.DEBUG || BuildConfig.CLOUD_LOGIN_REQUIRED))
+                    add(list, button("Buy voice", () -> error("In-app purchases are being prepared.")));
+                if (BuildConfig.DEBUG && !BuildConfig.CLOUD_LOGIN_REQUIRED && !tvMode) add(list, button("Preview model purchase", () -> {
                     if (!previewEnabled()) { error("Enable local commerce preview"); return; }
                     new AlertDialog.Builder(this).setTitle(voice.title)
                         .setMessage(tr("Preview only: no payment is collected."))

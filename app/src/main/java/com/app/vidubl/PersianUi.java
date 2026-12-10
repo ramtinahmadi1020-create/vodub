@@ -128,6 +128,9 @@ final class PersianUi {
             case "Watch online": return "تماشای آنلاین";
             case "Download film": return "دانلود فیلم";
             case "Download unavailable.": return "دانلود در دسترس نیست.";
+            case "Buy subscription": return "خرید اشتراک";
+            case "Buy voice": return "خرید صدا";
+            case "In-app purchases are being prepared.": return "خرید درون‌برنامه‌ای در حال آماده‌سازی است.";
             default: return english;
         }
     }
