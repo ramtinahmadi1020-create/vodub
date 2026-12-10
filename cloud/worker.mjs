@@ -1568,8 +1568,8 @@ var constantMatch = (a, b) => {
   for (let i = 0; i < 64; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 };
-async function control(request, env, url, { hash: hash2, random: random2, cookie: cookie2, getCookie: getCookie2, response: response2 }) {
-  var _a3, _b3, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p;
+async function control(request, env, url, { hash: hash2, random: random2, cookie: cookie2, getCookie: getCookie2, response: response2 }, automation = false) {
+  var _a3, _b3, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q;
   const path = url.pathname, method = request.method;
   const now = Math.floor(Date.now() / 1e3);
   const Db = env.DB;
@@ -1595,6 +1595,45 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
     }
     return new URLSearchParams(body + decoder2.decode());
   }
+  if (path === "/api/automation") {
+    const routes = { list: "/admin/catalog", add: "/admin/film", edit: "/admin/catalog/edit", delete: "/admin/catalog/delete", update: "/admin/update", gift: "/admin/coupon", delete_gift: "/admin/coupon/delete" };
+    if (method === "GET") return json({
+      version: 1,
+      endpoint: "/api/automation",
+      method: "POST",
+      content_type: "application/x-www-form-urlencoded",
+      auth: "Authorization: Bearer <scope token>; keep in the automation platform secret vault",
+      actions: {
+        list: { query: "kind=film|series|episode, after=0; returns at most 25 items and next cursor" },
+        add: { kind: "film or episode", fields: "title, genre, summary, cover, media; episode also needs episode, series (numeric id or new), series_name if new" },
+        edit: { query: "kind=film|series|episode&id=ID", fields: "film/episode: title, genre, summary, cover, media, episode if applicable; series: name" },
+        delete: { query: "kind=film|series|episode&id=ID", fields: "confirm=yes; deletes all episodes when kind=series" },
+        update: { fields: "build (exact Android versionCode; 0 disables enforcement)" },
+        gift: { fields: "code, sku, uses, hours" },
+        delete_gift: { fields: "key (SHA-256 of uppercase code)" }
+      },
+      genres,
+      products,
+      usage: "Use ?action=ACTION. Separate catalog, deletion, update and gift credentials. Do not retry a write blindly after an ambiguous response."
+    });
+    if (method !== "POST") return json({ error: "method_not_allowed" }, 405);
+    const action = url.searchParams.get("action");
+    if (!Object.hasOwn(routes, action)) return json({ error: "invalid_action" }, 400);
+    const secret = action === "update" ? env.AUTOMATION_UPDATE_TOKEN : action === "gift" || action === "delete_gift" ? env.AUTOMATION_GIFT_TOKEN : action === "delete" ? env.AUTOMATION_DELETE_TOKEN : env.AUTOMATION_CATALOG_TOKEN;
+    const token2 = (_a3 = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("Authorization") || "")) == null ? void 0 : _a3[1];
+    if (!token2 || !/^[a-f0-9]{64}$/.test(secret || "") || !constantMatch(await hash2(token2), await hash2(secret))) return json({ error: "unauthorized" }, 401);
+    if (action === "list") {
+      const kind = url.searchParams.get("kind") || "film", after = url.searchParams.get("after") || "0";
+      const tables2 = { film: "films", series: "series", episode: "episodes" };
+      if (!Object.hasOwn(tables2, kind) || !numeric(after, 0, Number.MAX_SAFE_INTEGER)) return json({ error: "invalid_filter" }, 400);
+      const { results } = await Db.prepare(`SELECT * FROM ${tables2[kind]} WHERE id>? ORDER BY id LIMIT 26`).bind(+after).all();
+      return json({ items: results.slice(0, 25), next: results.length > 25 ? results[24].id : null });
+    }
+    const target = new URL(routes[action], url.origin);
+    for (const name of ["kind", "id"]) if (url.searchParams.has(name)) target.searchParams.set(name, url.searchParams.get(name));
+    const result = await control(request, env, target, { hash: hash2, random: random2, cookie: cookie2, getCookie: getCookie2, response: response2 }, true);
+    return result.status === 303 ? json({ ok: true }) : json({ error: await result.text() }, result.status);
+  }
   if (method === "GET" && path === "/api/update") return json({ ...await policy() || { min_build: 0, label: "" }, exact: true });
   if (path === "/api/films" || path === "/api/coupons/check" || path === "/api/coupons/redeem" || path === "/api/entitlement" || path === "/api/profile") {
     const current2 = await policy(), build = request.headers.get("X-VoDub-Build");
@@ -1605,21 +1644,36 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
     const entitlement = () => Db.prepare("SELECT expires FROM entitlements WHERE google_sub=?").bind(account.google_sub).first();
     if (path === "/api/profile" && method === "GET") {
       const { results } = await Db.prepare("SELECT sku FROM voice_entitlements WHERE google_sub=? ORDER BY sku LIMIT 100").bind(account.google_sub).all();
-      return json({ expires: (_b3 = (_a3 = await entitlement()) == null ? void 0 : _a3.expires) != null ? _b3 : 0, server_time: now, voices: results.map((row) => row.sku) });
+      return json({ expires: (_c = (_b3 = await entitlement()) == null ? void 0 : _b3.expires) != null ? _c : 0, server_time: now, voices: results.map((row) => row.sku) });
     }
-    if (path === "/api/entitlement" && method === "GET") return json({ expires: (_d = (_c = await entitlement()) == null ? void 0 : _c.expires) != null ? _d : 0, server_time: now });
+    if (path === "/api/entitlement" && method === "GET") return json({ expires: (_e = (_d = await entitlement()) == null ? void 0 : _d.expires) != null ? _e : 0, server_time: now });
     if (path === "/api/coupons/redeem" && method === "POST") {
-      const form = await fields(), code = (_e = form == null ? void 0 : form.get("code")) == null ? void 0 : _e.trim().toUpperCase();
+      const form = await fields(), code = (_f = form == null ? void 0 : form.get("code")) == null ? void 0 : _f.trim().toUpperCase();
       if (!validCode(code)) return json({ error: "invalid_code" }, 400);
       const claim = await Db.prepare(`INSERT INTO coupon_claims (code_hash,google_sub,sku,claimed)
         SELECT code_hash,?,sku,? FROM coupons WHERE code_hash=? AND expires>? AND used<max_uses AND percent=100
         AND sku IN ('vodub_pass_1m','vodub_pass_3m','vodub_pass_6m','vodub_pass_12m')
         ON CONFLICT(code_hash,google_sub) DO NOTHING RETURNING sku`).bind(account.google_sub, now, await hash2(code), now).first();
-      return claim ? json({ sku: claim.sku, expires: (_f = await entitlement()) == null ? void 0 : _f.expires, server_time: now }) : json({ error: "unavailable_code" }, 404);
+      return claim ? json({ sku: claim.sku, expires: (_g = await entitlement()) == null ? void 0 : _g.expires, server_time: now }) : json({ error: "unavailable_code" }, 404);
     }
     if (path === "/api/films" && method === "GET") {
-      const after = (_g = url.searchParams.get("after")) != null ? _g : "0", genre = (_h = url.searchParams.get("genre")) != null ? _h : "", q = ((_i = url.searchParams.get("q")) != null ? _i : "").trim();
+      const after = (_h = url.searchParams.get("after")) != null ? _h : "0", genre = (_i = url.searchParams.get("genre")) != null ? _i : "", q = ((_j = url.searchParams.get("q")) != null ? _j : "").trim();
       if (!numeric(after, 0, Number.MAX_SAFE_INTEGER) || q.length > 100 || genre && !genres.includes(genre)) return json({ error: "invalid_filter" }, 400);
+      const series2 = url.searchParams.get("series");
+      if (series2 !== null) {
+        if (!numeric(series2, 1, Number.MAX_SAFE_INTEGER)) return json({ error: "invalid_series" }, 400);
+        const { results: results2 } = await Db.prepare(`SELECT e.episode AS id,e.episode,e.title,e.genre,e.summary,e.cover,e.media,'episode' AS kind,s.name AS series FROM episodes e JOIN series s ON e.series_id=s.id WHERE s.id=? AND e.episode>? ORDER BY e.episode LIMIT 26`).bind(+series2, +after).all();
+        return json({ films: results2.slice(0, 25), next: results2.length > 25 ? results2[24].id : null, genres });
+      }
+      if (url.searchParams.get("grouped") === "1") {
+        const { results: results2 } = await Db.prepare(`SELECT * FROM (
+          SELECT id*2 AS id,title,genre,summary,cover,media,'film' kind,NULL series_id FROM films WHERE id>(?/2) AND (?='' OR genre=?) AND instr(lower(title),lower(?))>0
+          UNION ALL
+          SELECT s.id*2-1,s.name,e.genre,e.summary,e.cover,NULL,'series',s.id FROM series s JOIN episodes e ON e.id=(SELECT id FROM episodes WHERE series_id=s.id ORDER BY episode LIMIT 1)
+          WHERE s.id>((?+1)/2) AND EXISTS (SELECT 1 FROM episodes x WHERE x.series_id=s.id AND (?='' OR x.genre=?) AND (instr(lower(s.name),lower(?))>0 OR instr(lower(x.title),lower(?))>0))
+        ) ORDER BY id LIMIT 26`).bind(+after, genre, genre, q, +after, genre, genre, q, q).all();
+        return json({ films: results2.slice(0, 25), next: results2.length > 25 ? results2[24].id : null, genres });
+      }
       const { results } = await Db.prepare(`SELECT * FROM (
         SELECT id*2 AS id,title,genre,summary,cover,media,'film' AS kind,NULL AS series,NULL AS episode FROM films WHERE id>(?/2)
         UNION ALL
@@ -1628,7 +1682,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       return json({ films: results, next: results.length === 25 ? results[24].id : null, genres });
     }
     if (path === "/api/coupons/check" && method === "POST") {
-      const form = await fields(), code = (_j = form == null ? void 0 : form.get("code")) == null ? void 0 : _j.trim().toUpperCase();
+      const form = await fields(), code = (_k = form == null ? void 0 : form.get("code")) == null ? void 0 : _k.trim().toUpperCase();
       if (!validCode(code)) return json({ error: "invalid_code" }, 400);
       const coupon = await Db.prepare("SELECT sku,percent,expires FROM coupons WHERE code_hash=? AND expires>? AND used<max_uses").bind(await hash2(code), now).first();
       return coupon ? json({ ...coupon, redeemable: false }) : json({ error: "unavailable_code" }, 404);
@@ -1636,17 +1690,17 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
     return json({ error: "method_not_allowed" }, 405);
   }
   if (path !== "/" && !path.startsWith("/admin/")) return null;
-  if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 24) return response2("Admin is not configured", 503);
+  if (!automation && (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 24)) return response2("Admin is not configured", 503);
   const redirect = (headers) => response2(null, 303, { Location: "/", ...headers });
   const token = getCookie2(request, "admin");
-  const active = typeof token === "string" && /^[a-f0-9]{64}$/.test(token) && await Db.prepare("SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?").bind(await hash2(token), now).first();
+  const active = automation || typeof token === "string" && /^[a-f0-9]{64}$/.test(token) && await Db.prepare("SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?").bind(await hash2(token), now).first();
   if (path === "/admin/catalog" || path.startsWith("/admin/catalog/")) {
     if (!active) return response2("Unauthorized", 401);
-    if (method === "POST" && request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
+    if (!automation && method === "POST" && request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
     return catalogAdmin(request, url, Db, { html, response: response2, escape, fields, genres, secureUrl });
   }
   if (method === "POST") {
-    if (request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
+    if (!automation && request.headers.get("Origin") !== url.origin) return response2("Forbidden", 403);
     const data = await fields();
     if (!data) return response2("Invalid form", 400);
     if (path === "/admin/login") {
@@ -1656,7 +1710,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       const key = await hash2(`${env.ADMIN_PASSWORD}:${ip}`);
       const limit = await Db.prepare(`INSERT INTO admin_attempts VALUES (?,1,?) ON CONFLICT(ip_hash) DO UPDATE SET tries=CASE WHEN expires<=? THEN 1 ELSE tries+1 END,expires=CASE WHEN expires<=? OR tries=4 THEN excluded.expires ELSE expires END WHERE expires<=? OR tries<5 RETURNING tries`).bind(key, now + 1800, now, now, now).first();
       if (!limit) return response2("Try again later", 429, { "Retry-After": "1800" });
-      if (!constantMatch(await hash2((_k = data.get("password")) != null ? _k : ""), await hash2(env.ADMIN_PASSWORD))) {
+      if (!constantMatch(await hash2((_l = data.get("password")) != null ? _l : ""), await hash2(env.ADMIN_PASSWORD))) {
         return response2("Invalid credentials", 401);
       }
       const fresh = random2();
@@ -1673,7 +1727,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       if (!numeric(build, 0, 2147483647)) return response2("Invalid version", 400);
       await Db.prepare("INSERT INTO release_policy VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET min_build=excluded.min_build,label=excluded.label").bind(+build, label).run();
     } else if (path === "/admin/coupon") {
-      const code = (_l = data.get("code")) == null ? void 0 : _l.trim().toUpperCase(), sku = data.get("sku"), percent = 100, uses = data.get("uses"), hours = data.get("hours");
+      const code = (_m = data.get("code")) == null ? void 0 : _m.trim().toUpperCase(), sku = data.get("sku"), percent = 100, uses = data.get("uses"), hours = data.get("hours");
       if (!validCode(code) || !products.includes(sku) || !numeric(uses, 1, 1e5) || !numeric(hours, 1, 8760)) return response2("Invalid coupon", 400);
       const result = await Db.prepare("INSERT INTO coupons (code_hash,hint,sku,percent,max_uses,expires) VALUES (?,?,?,?,?,?) ON CONFLICT(code_hash) DO NOTHING").bind(await hash2(code), code.slice(-4), sku, +percent, +uses, now + 3600 * +hours).run();
       if (!result.meta.changes) return response2("Code already exists", 409);
@@ -1682,14 +1736,14 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
       if (!/^[a-f0-9]{64}$/.test(key != null ? key : "")) return response2("Invalid code", 400);
       await Db.prepare("DELETE FROM coupons WHERE code_hash=?").bind(key).run();
     } else if (path === "/admin/film") {
-      const title = (_m = data.get("title")) == null ? void 0 : _m.trim(), summary = (_n = data.get("summary")) == null ? void 0 : _n.trim(), genre = data.get("genre"), cover = data.get("cover"), media = data.get("media");
+      const title = (_n = data.get("title")) == null ? void 0 : _n.trim(), summary = (_o = data.get("summary")) == null ? void 0 : _o.trim(), genre = data.get("genre"), cover = data.get("cover"), media = data.get("media");
       if (!title || title.length > 160 || !summary || summary.length > 2e3 || !genres.includes(genre) || !secureUrl(cover) || !secureUrl(media)) return response2("Invalid film", 400);
       if (data.get("kind") === "episode") {
         const episode = data.get("episode"), choice = data.get("series");
         if (!numeric(episode, 1, 1e5)) return response2("Invalid episode", 400);
         let result;
         if (choice === "new") {
-          const name = (_o = data.get("series_name")) == null ? void 0 : _o.trim();
+          const name = (_p = data.get("series_name")) == null ? void 0 : _p.trim();
           if (!name || name.length > 160) return response2("Invalid series name", 400);
           [, result] = await Db.batch([
             Db.prepare("INSERT INTO series(name) VALUES (?) ON CONFLICT(name) DO NOTHING").bind(name),
@@ -1714,7 +1768,7 @@ async function control(request, env, url, { hash: hash2, random: random2, cookie
   const newSeries = episodeMode && url.searchParams.get("series") === "new";
   const { results: series } = episodeMode ? await Db.prepare("SELECT id,name FROM series ORDER BY name").all() : { results: [] };
   return html(`<form method=post action=/admin/logout><button>\u062E\u0631\u0648\u062C</button></form>
-  <form method=post action=/admin/update><h2>\u0622\u067E\u062F\u06CC\u062A</h2><label>\u0646\u0633\u062E\u0647\u0654 \u0645\u062C\u0627\u0632 (versionCode\u061B \u0635\u0641\u0631 \u06CC\u0639\u0646\u06CC \u063A\u06CC\u0631\u0641\u0639\u0627\u0644) <input name=build type=number min=0 value="${(_p = current == null ? void 0 : current.min_build) != null ? _p : 0}" required></label><button>\u0630\u062E\u06CC\u0631\u0647</button></form>
+  <form method=post action=/admin/update><h2>\u0622\u067E\u062F\u06CC\u062A</h2><label>\u0646\u0633\u062E\u0647\u0654 \u0645\u062C\u0627\u0632 (versionCode\u061B \u0635\u0641\u0631 \u06CC\u0639\u0646\u06CC \u063A\u06CC\u0631\u0641\u0639\u0627\u0644) <input name=build type=number min=0 value="${(_q = current == null ? void 0 : current.min_build) != null ? _q : 0}" required></label><button>\u0630\u062E\u06CC\u0631\u0647</button></form>
   <form method=post action=/admin/coupon><h2>\u062A\u062E\u0641\u06CC\u0641\u200C\u0647\u0627</h2><select name=sku>${options(products)}</select><input name=code placeholder="\u06A9\u062F" required><p>\u0647\u062F\u06CC\u0647\u0654 \u0627\u0634\u062A\u0631\u0627\u06A9 \u06A9\u0627\u0645\u0644\u060C \u0628\u062F\u0648\u0646 \u067E\u0631\u062F\u0627\u062E\u062A</p><input name=uses type=number min=1 placeholder="\u062A\u0639\u062F\u0627\u062F \u0627\u0633\u062A\u0641\u0627\u062F\u0647" required><input name=hours type=number min=1 placeholder="\u0627\u0639\u062A\u0628\u0627\u0631 \u0628\u0647 \u0633\u0627\u0639\u062A" required><button>\u0627\u0641\u0632\u0648\u062F\u0646</button></form>
   ${coupons.map((c) => `<form method=post action=/admin/coupon/delete>\u2026${escape(c.hint)} \xB7 ${escape(c.sku)} \xB7 ${c.percent}% \xB7 ${c.used}/${c.max_uses} \xB7 ${new Date(c.expires * 1e3).toISOString()}<input type=hidden name=key value="${escape(c.code_hash)}"><button>\u062D\u0630\u0641</button></form>`).join("")}
   <section><h2>\u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</h2><p><a href="/admin/catalog">\u062C\u0633\u062A\u200C\u0648\u062C\u0648\u060C \u0648\u06CC\u0631\u0627\u06CC\u0634 \u0648 \u062D\u0630\u0641 \u0641\u06CC\u0644\u0645 \u0648 \u0633\u0631\u06CC\u0627\u0644</a></p><a href="/">\u0641\u06CC\u0644\u0645</a> \xB7 <a href="/?mode=episode">\u0642\u0633\u0645\u062A \u0633\u0631\u06CC\u0627\u0644</a>${episodeMode ? ' \xB7 <a href="/?mode=episode&amp;series=new">\u0633\u0631\u06CC\u0627\u0644 \u062C\u062F\u06CC\u062F</a>' : ""}</section>

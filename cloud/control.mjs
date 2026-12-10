@@ -8,7 +8,7 @@ const validCode = code => typeof code === 'string' && /^[A-Z0-9_-]{6,40}$/.test(
 const secureUrl = value => { try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && value.length <= 2048; } catch { return false; } };
 const constantMatch = (a,b) => { let diff = 0; for(let i=0;i<64;i++) diff |= a.charCodeAt(i)^b.charCodeAt(i); return diff === 0; };
 
-export async function control(request, env, url, {hash, random, cookie, getCookie, response}) {
+export async function control(request, env, url, {hash, random, cookie, getCookie, response}, automation = false) {
   const path = url.pathname, method = request.method;
   const now = Math.floor(Date.now()/1000);
   const Db = env.DB;
@@ -21,6 +21,34 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
     let size=0, body=''; const decoder = new TextDecoder();
     while(true) { const {done,value}=await reader.read(); if(done) break; size+=value.length; if(size>8192){await reader.cancel();return null;} body+=decoder.decode(value,{stream:true}); }
     return new URLSearchParams(body+decoder.decode());
+  }
+  if (path==='/api/automation') {
+    const routes={list:'/admin/catalog',add:'/admin/film',edit:'/admin/catalog/edit',delete:'/admin/catalog/delete',update:'/admin/update',gift:'/admin/coupon',delete_gift:'/admin/coupon/delete'};
+    if(method==='GET') return json({version:1, endpoint:'/api/automation', method:'POST', content_type:'application/x-www-form-urlencoded',
+      auth:'Authorization: Bearer <scope token>; keep in the automation platform secret vault',
+      actions:{list:{query:'kind=film|series|episode, after=0; returns at most 25 items and next cursor'},add:{kind:'film or episode',fields:'title, genre, summary, cover, media; episode also needs episode, series (numeric id or new), series_name if new'},
+        edit:{query:'kind=film|series|episode&id=ID',fields:'film/episode: title, genre, summary, cover, media, episode if applicable; series: name'},
+        delete:{query:'kind=film|series|episode&id=ID',fields:'confirm=yes; deletes all episodes when kind=series'},
+        update:{fields:'build (exact Android versionCode; 0 disables enforcement)'},
+        gift:{fields:'code, sku, uses, hours'},delete_gift:{fields:'key (SHA-256 of uppercase code)'}}, genres, products,
+      usage:'Use ?action=ACTION. Separate catalog, deletion, update and gift credentials. Do not retry a write blindly after an ambiguous response.'});
+    if(method!=='POST') return json({error:'method_not_allowed'},405);
+    const action=url.searchParams.get('action');
+    if(!Object.hasOwn(routes,action)) return json({error:'invalid_action'},400);
+    const secret=action==='update' ? env.AUTOMATION_UPDATE_TOKEN : action==='gift'||action==='delete_gift' ? env.AUTOMATION_GIFT_TOKEN : action==='delete' ? env.AUTOMATION_DELETE_TOKEN : env.AUTOMATION_CATALOG_TOKEN;
+    const token=/^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '')?.[1];
+    if(!token || !/^[a-f0-9]{64}$/.test(secret || '') || !constantMatch(await hash(token),await hash(secret))) return json({error:'unauthorized'},401);
+    if(action==='list') {
+      const kind=url.searchParams.get('kind') || 'film', after=url.searchParams.get('after') || '0';
+      const tables={film:'films',series:'series',episode:'episodes'};
+      if(!Object.hasOwn(tables,kind)||!numeric(after,0,Number.MAX_SAFE_INTEGER)) return json({error:'invalid_filter'},400);
+      const {results}=await Db.prepare(`SELECT * FROM ${tables[kind]} WHERE id>? ORDER BY id LIMIT 26`).bind(+after).all();
+      return json({items:results.slice(0,25),next:results.length>25?results[24].id:null});
+    }
+    const target=new URL(routes[action],url.origin);
+    for(const name of ['kind','id']) if(url.searchParams.has(name)) target.searchParams.set(name,url.searchParams.get(name));
+    const result=await control(request,env,target,{hash,random,cookie,getCookie,response},true);
+    return result.status===303 ? json({ok:true}) : json({error:await result.text()},result.status);
   }
   if (method==='GET' && path==='/api/update') return json({...(await policy() || {min_build:0,label:''}), exact:true});
   if (path==='/api/films' || path==='/api/coupons/check' || path==='/api/coupons/redeem' || path==='/api/entitlement' || path==='/api/profile') {
@@ -47,6 +75,21 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
     if (path==='/api/films' && method==='GET') {
       const after=url.searchParams.get('after') ?? '0', genre=url.searchParams.get('genre') ?? '', q=(url.searchParams.get('q') ?? '').trim();
       if(!numeric(after,0,Number.MAX_SAFE_INTEGER) || q.length>100 || (genre && !genres.includes(genre))) return json({error:'invalid_filter'},400);
+      const series=url.searchParams.get('series');
+      if(series!==null) {
+        if(!numeric(series,1,Number.MAX_SAFE_INTEGER)) return json({error:'invalid_series'},400);
+        const {results}=await Db.prepare(`SELECT e.episode AS id,e.episode,e.title,e.genre,e.summary,e.cover,e.media,'episode' AS kind,s.name AS series FROM episodes e JOIN series s ON e.series_id=s.id WHERE s.id=? AND e.episode>? ORDER BY e.episode LIMIT 26`).bind(+series,+after).all();
+        return json({films:results.slice(0,25),next:results.length>25?results[24].id:null,genres});
+      }
+      if(url.searchParams.get('grouped')==='1') {
+        const {results}=await Db.prepare(`SELECT * FROM (
+          SELECT id*2 AS id,title,genre,summary,cover,media,'film' kind,NULL series_id FROM films WHERE id>(?/2) AND (?='' OR genre=?) AND instr(lower(title),lower(?))>0
+          UNION ALL
+          SELECT s.id*2-1,s.name,e.genre,e.summary,e.cover,NULL,'series',s.id FROM series s JOIN episodes e ON e.id=(SELECT id FROM episodes WHERE series_id=s.id ORDER BY episode LIMIT 1)
+          WHERE s.id>((?+1)/2) AND EXISTS (SELECT 1 FROM episodes x WHERE x.series_id=s.id AND (?='' OR x.genre=?) AND (instr(lower(s.name),lower(?))>0 OR instr(lower(x.title),lower(?))>0))
+        ) ORDER BY id LIMIT 26`).bind(+after,genre,genre,q,+after,genre,genre,q,q).all();
+        return json({films:results.slice(0,25),next:results.length>25?results[24].id:null,genres});
+      }
       const {results}=await Db.prepare(`SELECT * FROM (
         SELECT id*2 AS id,title,genre,summary,cover,media,'film' AS kind,NULL AS series,NULL AS episode FROM films WHERE id>(?/2)
         UNION ALL
@@ -64,17 +107,17 @@ export async function control(request, env, url, {hash, random, cookie, getCooki
     return json({error:'method_not_allowed'},405);
   }
   if(path!=='/' && !path.startsWith('/admin/')) return null;
-  if(!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length<24) return response('Admin is not configured',503);
+  if(!automation && (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length<24)) return response('Admin is not configured',503);
   const redirect = headers => response(null,303,{Location:'/',...headers});
   const token=getCookie(request,'admin');
-  const active=typeof token==='string' && /^[a-f0-9]{64}$/.test(token) && await Db.prepare('SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?').bind(await hash(token),now).first();
+  const active=automation || typeof token==='string' && /^[a-f0-9]{64}$/.test(token) && await Db.prepare('SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires>?').bind(await hash(token),now).first();
   if(path==='/admin/catalog' || path.startsWith('/admin/catalog/')) {
     if(!active) return response('Unauthorized',401);
-    if(method==='POST' && request.headers.get('Origin')!==url.origin) return response('Forbidden',403);
+    if(!automation && method==='POST' && request.headers.get('Origin')!==url.origin) return response('Forbidden',403);
     return catalogAdmin(request,url,Db,{html,response,escape,fields,genres,secureUrl});
   }
   if(method==='POST') {
-    if(request.headers.get('Origin')!==url.origin) return response('Forbidden',403);
+    if(!automation && request.headers.get('Origin')!==url.origin) return response('Forbidden',403);
     const data=await fields(); if(!data) return response('Invalid form',400);
     if(path==='/admin/login') {
       if(active) return redirect();

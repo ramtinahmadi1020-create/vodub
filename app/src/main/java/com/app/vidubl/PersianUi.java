@@ -131,6 +131,7 @@ final class PersianUi {
             case "Buy subscription": return "خرید اشتراک";
             case "Buy voice": return "خرید صدا";
             case "In-app purchases are being prepared.": return "خرید درون‌برنامه‌ای در حال آماده‌سازی است.";
+            case "Episodes": return "قسمت‌ها";
             default: return english;
         }
     }

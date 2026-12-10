@@ -148,3 +148,16 @@ test('browser return fallback cannot claim a session before Google completes', a
   assert.equal(result.status,204);
   assert.equal(await result.text(),'');
 });
+
+test('automation docs are public but catalog token cannot set version or delete', async () => {
+  const token='a'.repeat(64), config={...env,AUTOMATION_CATALOG_TOKEN:token,AUTOMATION_UPDATE_TOKEN:'b'.repeat(64)};
+  const docs=await worker.fetch(request('/api/automation'),config);
+  assert.equal(docs.status,200);
+  assert.ok((await docs.json()).actions.add);
+  for(const action of ['update','delete','gift']) {
+    assert.equal((await worker.fetch(request(`/api/automation?action=${action}`,{method:'POST',headers:{Authorization:`Bearer ${token}`}}),config)).status,401);
+  }
+  const DB={prepare(sql){assert.equal(sql,'SELECT * FROM films WHERE id>? ORDER BY id LIMIT 26'); return {bind: cursor=>({all:async()=>{assert.equal(cursor,0);return {results:[{id:1,title:'Demo'}]};}})};}};
+  const result=await worker.fetch(request('/api/automation?action=list',{method:'POST',headers:{Authorization:`Bearer ${token}`}}),{...config,DB});
+  assert.deepEqual(await result.json(),{items:[{id:1,title:'Demo'}],next:null});
+});

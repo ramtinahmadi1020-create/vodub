@@ -112,7 +112,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private void startScreen(String name,String title){
         setTheaterSystemBars(false);screen=name;generation++;modelStatus=null;root=column();root.setLayoutDirection(persian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(BG);root.setPadding(d(tvMode ? 36 : 16),d(tvMode ? 24 : 12),d(tvMode ? 36 : 16),d(tvMode ? 24 : 6));setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);top.setGravity(Gravity.CENTER_VERTICAL);
-        if(!name.equals("library") && !name.equals("login") && !name.equals("guest") && !name.equals("update"))top.addView(button("Back", name.equals("film") ? this::showFilms : name.equals("settings") ? this::leaveSettings : name.equals("voices") ? (authenticated ? this::showProfile : this::showSettings) : name.equals("subscriptions") && authenticated ? this::showProfile : this::showLibrary));
+        if(!name.equals("library") && !name.equals("login") && !name.equals("guest") && !name.equals("update"))top.addView(button("Back", name.equals("film") ? this::backToCatalog : name.equals("series") ? this::showFilms : name.equals("settings") ? this::leaveSettings : name.equals("voices") ? (authenticated ? this::showProfile : this::showSettings) : name.equals("subscriptions") && authenticated ? this::showProfile : this::showLibrary));
         TextView heading=text(title,23,FG);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setGravity(Gravity.CENTER);
         top.addView(heading,new LinearLayout.LayoutParams(0,d(52),1));
         if (name.equals("library")) {
@@ -291,10 +291,71 @@ public final class MainActivity extends Activity implements Speech.Host {
     private int catalogRequest;
     private long filmCursor;
     private String filmSearch = "", filmGenre = "";
+    private org.json.JSONObject currentSeries;
+
+    private void backToCatalog() {
+        if (currentSeries == null) showFilms(); else showSeries(currentSeries);
+    }
+
+    private android.widget.ImageView poster(org.json.JSONObject item, int height) {
+        android.widget.ImageView image = new android.widget.ImageView(this);
+        image.setLayoutParams(new LinearLayout.LayoutParams(-1,d(height)));
+        image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        CatalogPosters.load(image,item.optString("cover"));
+        return image;
+    }
+
+    private android.widget.ListView catalogList() {
+        android.widget.ListView list = new android.widget.ListView(this);
+        filmRows = new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, catalogTitles) {
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                LinearLayout row;
+                if (recycled instanceof LinearLayout) row = (LinearLayout)recycled;
+                else {
+                    row = new LinearLayout(MainActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    android.widget.ImageView image = new android.widget.ImageView(MainActivity.this);
+                    image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                    row.addView(image,new LinearLayout.LayoutParams(d(54),d(76)));
+                    TextView label = text("",17,FG);
+                    label.setPadding(d(12),0,d(12),0);
+                    row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+                }
+                ((TextView)row.getChildAt(1)).setText(getItem(position));
+                CatalogPosters.load((android.widget.ImageView)row.getChildAt(0),catalog.get(position).optString("cover"));
+                return row;
+            }
+        };
+        list.setAdapter(filmRows);
+        list.setRecyclerListener(row -> CatalogPosters.clear((android.widget.ImageView)((LinearLayout)row).getChildAt(0)));
+        list.setOnItemClickListener((parent,row,index,id)-> {
+            org.json.JSONObject item=catalog.get(index);
+            if ("series".equals(item.optString("kind"))) showSeries(item); else showFilm(item);
+        });
+        root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        return list;
+    }
+
+    private void showSeries(org.json.JSONObject series) {
+        currentSeries=series;
+        startScreen("series",series.optString("title"));
+        root.addView(poster(series, tvMode ? 120 : 100));
+        TextView summary=text(series.optString("summary"),15,MUTED);
+        summary.setMaxLines(2);
+        add(root,summary);
+        add(root,text("Episodes",18,FG));
+        catalog.clear(); catalogTitles.clear();
+        catalogList();
+        filmMore=button("Load more",()->loadFilms(false));
+        add(root,filmMore);
+        loadFilms(true);
+    }
+
 
     private void showFilms() {
         if (!authenticated) { loginScreen("Sign in to use Vidubl."); return; }
         releasePlayer();
+        currentSeries = null;
         startScreen("films", "Films");
         android.widget.EditText query = new android.widget.EditText(this);
         query.setHint(tr("Search films")); query.setSingleLine(true);
@@ -309,11 +370,7 @@ public final class MainActivity extends Activity implements Speech.Host {
             loadFilms(true);
         }));
         catalog.clear(); catalogTitles.clear(); filmSearch = ""; filmGenre = "";
-        android.widget.ListView list = new android.widget.ListView(this);
-        filmRows = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, catalogTitles);
-        list.setAdapter(filmRows);
-        list.setOnItemClickListener((parent, row, index, id) -> showFilm(catalog.get(index)));
-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        catalogList();
         filmMore = button("Load more", () -> loadFilms(false));
         add(root, filmMore);
         add(root, button("Home", this::showLibrary));
@@ -324,7 +381,8 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (reset) { catalog.clear(); catalogTitles.clear(); filmRows.notifyDataSetChanged(); filmCursor = 0; }
         filmMore.setEnabled(false);
         int stamp = generation, sequence = ++catalogRequest;
-        String path = "/api/films?after=" + filmCursor + "&genre=" + Uri.encode(filmGenre) + "&q=" + Uri.encode(filmSearch);
+        String path = "/api/films?after=" + filmCursor + (currentSeries != null ? "&series=" + currentSeries.optLong("series_id")
+            : "&grouped=1&genre=" + Uri.encode(filmGenre) + "&q=" + Uri.encode(filmSearch));
         String session = prefs.getString("cloudSession", null);
         files.execute(() -> {
             try {
@@ -350,6 +408,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private void showFilm(org.json.JSONObject film) {
         startScreen("film", film.optString("title"));
         LinearLayout content = scroll();
+        content.addView(poster(film, tvMode ? 180 : 230));
         add(content, text(film.optString("genre"), 16, MUTED));
         if ("episode".equals(film.optString("kind"))) add(content, text(film.optString("series") + " #" + film.optInt("episode"), 18, FG));
         add(content, text(film.optString("summary"), 18, FG));
@@ -1289,7 +1348,8 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
 
     @Override public void onBackPressed() {
-        if (screen.equals("film")) showFilms();
+        if (screen.equals("film")) backToCatalog();
+        else if (screen.equals("series")) showFilms();
         else if (screen.equals("films")) showLibrary();
         else if (screen.equals("subscriptions") && authenticated) showProfile();
         else if (screen.equals("profile")) showLibrary();
