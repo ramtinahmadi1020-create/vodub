@@ -24,6 +24,12 @@ log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 "$real_gradle" "$@" 2>&1 | tee "$log"
 rc=${PIPESTATUS[0]}
+# Retry transient Gradle repository errors once; never retry compilation/test failures.
+if (( rc != 0 )) && grep -q 'Could not resolve all artifacts' "$log" && grep -Eqi 'timed out|could not (get|head)|status code (429|50[0234])|connection reset|remote host terminated' "$log"; then
+  echo 'Transient dependency resolution failure; retrying once.'
+  "$real_gradle" "$@" 2>&1 | tee "$log"
+  rc=${PIPESTATUS[0]}
+fi
 if (( rc != 0 )); then
   message=$(grep -Ei -A 4 'error:|failed|what went wrong|^e:|Exception|^> ' "$log" | tail -75 | cut -c1-500 | head -c 6500)
   message=${message//%/%25}
