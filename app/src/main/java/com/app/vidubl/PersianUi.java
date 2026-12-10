@@ -74,7 +74,7 @@ final class PersianUi {
             case "Voice operation failed. Check the connection and available storage.": return "عملیات صدا ناموفق بود. اتصال و فضای خالی را بررسی کنید.";
             case "Install from Cafe Bazaar for Android TV to purchase.": return "برای خرید، برنامه را از کافه‌بازار اندروید تی‌وی نصب کنید.";
             case "Use this voice": return "استفاده از این صدا";
-            case "Preview watch time is exhausted.": return "زمان تماشای آزمایشی تمام شد.";
+            case "Free watch time is exhausted.": return "زمان تماشای آزمایشی تمام شد.";
             case "Preview subscription active": return "اشتراک آزمایشی فعال است";
             case "No preview subscription": return "اشتراک آزمایشی ندارید";
             case "Free viewing left": return "زمان رایگان باقی‌مانده";
@@ -125,6 +125,9 @@ final class PersianUi {
             case "Download this model to hear a free sample. This does not unlock narration.": return "برای شنیدن نمونهٔ رایگان، مدل را دانلود کنید. این کار خواندن زیرنویس با این صدا را فعال نمی‌کند.";
             case "Download and play sample": return "دانلود و پخش نمونه";
             case "Buy on your Android phone, then use the same Google account on this TV.": return "Vidubl را روی گوشی اندرویدی نصب و خرید را آنجا انجام دهید. سپس با همان حساب گوگل Vidubl روی این تلویزیون وارد شوید.";
+            case "Watch online": return "تماشای آنلاین";
+            case "Download film": return "دانلود فیلم";
+            case "Download unavailable.": return "دانلود در دسترس نیست.";
             default: return english;
         }
     }

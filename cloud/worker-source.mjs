@@ -52,11 +52,13 @@ export default {
         }
         let input;
         try { input = JSON.parse(body); } catch { return response('Invalid request', 400); }
-        if (!validToken(input?.code) || !validToken(input?.verifier)) return response('Invalid request', 400);
+        if (!validToken(input?.verifier) || (input.code !== null && !validToken(input.code))) return response('Invalid request', 400);
         const now = Math.floor(Date.now() / 1000);
-        const row = await env.DB.prepare('DELETE FROM android_codes WHERE code_hash = ? AND challenge = ? AND expires > ? RETURNING google_sub')
-          .bind(await hash(input.code), await hash(input.verifier), now).first();
-        if (!row) return response('Invalid or expired code', 401);
+        const challenge = await hash(input.verifier);
+        const row = input.code === null
+          ? await env.DB.prepare('DELETE FROM android_codes WHERE code_hash = (SELECT code_hash FROM android_codes WHERE challenge = ? AND expires > ? ORDER BY expires DESC LIMIT 1) RETURNING google_sub').bind(challenge, now).first()
+          : await env.DB.prepare('DELETE FROM android_codes WHERE code_hash = ? AND challenge = ? AND expires > ? RETURNING google_sub').bind(await hash(input.code), challenge, now).first();
+        if (!row) return response(input.code === null ? null : 'Invalid or expired code', input.code === null ? 204 : 401);
         const session = random();
         await env.DB.prepare('INSERT INTO sessions VALUES (?, ?, ?)').bind(await hash(session), row.google_sub, now + 604800).run();
         return response(JSON.stringify({session}), 200, {'Content-Type': 'application/json'});
@@ -110,10 +112,11 @@ export default {
         if (app) {
           const code = random();
           await env.DB.batch([
-            env.DB.prepare('DELETE FROM android_codes WHERE expires <= ?').bind(now),
+            env.DB.prepare('DELETE FROM android_codes WHERE expires <= ? OR challenge = ?').bind(now, app.challenge),
             env.DB.prepare('INSERT INTO android_codes VALUES (?, ?, ?, ?)').bind(await hash(code), app.challenge, claims.sub, now + 120),
           ]);
-          return response(`<meta charset=utf-8><title>VoDub</title><a href="vodub-auth://login/return?code=${code}">Return to VoDub</a>`, 200,
+          const handoff = `vodub-auth://login/return?code=${code}`;
+          return response(`<meta charset=utf-8><meta name=viewport content="width=device-width"><meta http-equiv=refresh content="0;url=${handoff}"><title>Sign-in complete</title><p>Sign-in complete. If the app does not open, use the link or return to it manually.</p><a href="${handoff}">Return to app</a>`, 200,
             {'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': cookie('oauth', '', 0)});
         }
         const result = response(null, 303, { Location: '/account' });

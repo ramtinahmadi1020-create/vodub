@@ -33,3 +33,7 @@ On the TV remote, use the arrow keys and OK to show controls and move between th
 The GitHub artifact is debug-signed for sideloading, not a Google Play production release. Production publishing requires a persistent signing key, a release build, and device compatibility validation.
 
 Rapid seek input is combined into one bounded seek. If local playback stops progressing, Vidubl attempts one restart at the last position, preferring a software decoder when available. Further failures surface a **Retry playback** option instead of looping. Codec and device limitations still apply.
+
+### Store registration: sign the release APK, not the debug artifact
+
+Keep a persistent publisher keystore under your control (outside this repository), with a backup. Build locally with `gradle --no-daemon assembleRelease`. If the APK is unsigned, run Android SDK build-tools `zipalign -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk vidubl-aligned.apk`, then `apksigner sign --ks /path/to/publisher.jks --ks-key-alias YOUR_ALIAS --out vidubl-release.apk vidubl-aligned.apk`. The signer prompts for passwords; do not pass them on the command line or share the keystore. Verify using `apksigner verify --verbose --print-certs vidubl-release.apk` and `bash scripts/verify-apk.sh vidubl-release.apk` before uploading. Use the same application ID and signing identity for later updates, and increment the version code after an uploaded release.

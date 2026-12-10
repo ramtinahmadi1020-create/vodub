@@ -134,3 +134,17 @@ test('profile reads the bearer account only and does not expose the Google ident
   assert.equal(body.expires,2000000000);
   assert.deepEqual(Object.keys(body).sort(),['expires','server_time','voices']);
 });
+
+test('browser return fallback cannot claim a session before Google completes', async () => {
+  const DB = {prepare(sql) {
+    assert.match(sql,/DELETE FROM android_codes WHERE code_hash = \(SELECT code_hash/);
+    return {bind: (challenge, now) => {
+      assert.match(challenge,/^[a-f0-9]{64}$/);
+      assert.ok(now > 0);
+      return {first: async () => null};
+    }};
+  }};
+  const result = await worker.fetch(request('/api/auth/android/exchange',{method:'POST',body:JSON.stringify({code:null,verifier:'b'.repeat(64)})}),{...env,DB});
+  assert.equal(result.status,204);
+  assert.equal(await result.text(),'');
+});

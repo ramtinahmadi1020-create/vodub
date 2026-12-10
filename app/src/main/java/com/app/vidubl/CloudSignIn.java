@@ -75,12 +75,14 @@ final class CloudSignIn {
     static String exchange(String code, String verifier) throws Exception {
         HttpURLConnection connection = connect("/api/auth/android/exchange");
         try {
-            byte[] body = new JSONObject().put("code", code).put("verifier", verifier).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] body = new JSONObject().put("code", code == null ? JSONObject.NULL : code).put("verifier", verifier).toString().getBytes(StandardCharsets.UTF_8);
             connection.setRequestMethod("POST"); connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setFixedLengthStreamingMode(body.length);
             try (java.io.OutputStream out = connection.getOutputStream()) { out.write(body); }
-            if (connection.getResponseCode() != 200) throw new IOException("Exchange rejected");
+            int status = connection.getResponseCode();
+            if (code == null && status == 204) return null;
+            if (status != 200) throw new IOException("Exchange rejected");
             byte[] buffer = new byte[256]; int size = 0;
             try (java.io.InputStream in = connection.getInputStream()) {
                 int count;

@@ -158,6 +158,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         return voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
     }
     private boolean previewEnabled() { return BuildConfig.DEBUG && prefs.getBoolean("commercePreview", false); }
+    private boolean trialEnabled() { return BuildConfig.CLOUD_LOGIN_REQUIRED || previewEnabled(); }
     private boolean accessActive(long now) { return (authenticated && SystemClock.elapsedRealtime() < cloudExpiryElapsed) || (previewEnabled() && prefs.getLong("previewExpiry", 0) > now); }
     private long quotaLeft(long now) {
         return PreviewAccess.remaining(prefs.getLong("previewWindow", -1) == PreviewAccess.window(now)
@@ -175,7 +176,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private void updateTrial() {
         ui.removeCallbacks(trialTick);
         accountWatchTime();
-        if (!previewEnabled() || !foreground || player == null || !player.isPlaying()) return;
+        if (!trialEnabled() || !foreground || player == null || !player.isPlaying()) return;
         long now = System.currentTimeMillis();
         if (!accessActive(now) && quotaLeft(now) == 0) {
             showLibrary();
@@ -186,7 +187,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         ui.postDelayed(trialTick, 1000);
     }
     private void offerSubscription() {
-        new AlertDialog.Builder(this).setMessage(tr("Preview watch time is exhausted."))
+        new AlertDialog.Builder(this).setMessage(tr("Free watch time is exhausted."))
             .setNegativeButton(tr("Cancel"), null)
             .setPositiveButton(tr("Subscriptions"), (dialog, which) -> showSubscriptions()).show();
     }
@@ -355,7 +356,22 @@ public final class MainActivity extends Activity implements Speech.Host {
         add(content, button("Play", () -> {
             Uri media = Uri.parse(film.optString("media"));
             if (!"https".equals(media.getScheme())) { error("Invalid film link."); return; }
-            open(media, film.optString("title"), 0);
+            long now = System.currentTimeMillis();
+            if (trialEnabled() && !accessActive(now) && quotaLeft(now) == 0) { offerSubscription(); return; }
+            new AlertDialog.Builder(this).setTitle(film.optString("title"))
+                .setItems(new String[]{tr("Watch online"), tr("Download film")}, (dialog, choice) -> {
+                    if (choice == 0) open(media, film.optString("title"), 0);
+                    else {
+                        try {
+                            android.app.DownloadManager manager = getSystemService(android.app.DownloadManager.class);
+                            if (manager == null) throw new IllegalStateException();
+                            android.app.DownloadManager.Request download = new android.app.DownloadManager.Request(media)
+                                .setTitle(film.optString("title"))
+                                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                            manager.enqueue(download);
+                        } catch (RuntimeException e) { error("Download unavailable."); }
+                    }
+                }).show();
         }));
     }
 
@@ -472,11 +488,18 @@ public final class MainActivity extends Activity implements Speech.Host {
         add(root, text("Local videos · Persian subtitles · Offline narration", 14, MUTED));
         Button open = button("Open video file", () -> {
             long now = System.currentTimeMillis();
-            if (previewEnabled() && !accessActive(now) && quotaLeft(now) == 0) offerSubscription();
+            if (trialEnabled() && !accessActive(now) && quotaLeft(now) == 0) offerSubscription();
             else pick(VIDEO, "video/*");
         });
         add(root, open);
-        if (authenticated) add(root, button("Films", this::showFilms));
+        if (authenticated) {
+            LinearLayout nav = new LinearLayout(this);
+            nav.addView(button("Home", this::showLibrary), new LinearLayout.LayoutParams(0, -2, 1));
+            nav.addView(button("Films", this::showFilms), new LinearLayout.LayoutParams(0, -2, 1));
+            View spacer = new View(this);
+            root.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
+            add(root, nav);
+        }
         if (tvMode) {
             add(root, button("Browse TV videos", this::browseTvVideos));
             add(root, text("Use the remote arrows and OK to select. Press Back to return.", 16, MUTED));
@@ -575,7 +598,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         String code = returning ? intent.getData().getQueryParameter("code") : null;
         String verifier = prefs.getString("oauthVerifier", null);
         String saved = prefs.getString("cloudSession", null);
-        boolean exchange = returning && CloudSignIn.token(code) && CloudSignIn.token(verifier);
+        boolean exchange = CloudSignIn.token(verifier) && (returning ? CloudSignIn.token(code) : !CloudSignIn.token(saved));
         if (returning && !exchange) { loginScreen("Sign-in expired. Start again."); return; }
         if (!exchange && !CloudSignIn.token(saved)) { loginScreen("Sign in to use Vidubl."); return; }
         authBusy = true;
@@ -708,7 +731,7 @@ public final class MainActivity extends Activity implements Speech.Host {
             return;
         }
         long now = System.currentTimeMillis();
-        if (previewEnabled() && !accessActive(now) && quotaLeft(now) == 0) {
+        if (trialEnabled() && !accessActive(now) && quotaLeft(now) == 0) {
             showLibrary();
             offerSubscription();
             return;
@@ -1230,6 +1253,8 @@ public final class MainActivity extends Activity implements Speech.Host {
         super.onStart();
         foreground = true;
         if (authenticated) refreshAccount(null);
+        else if (BuildConfig.CLOUD_LOGIN_REQUIRED && versionChecked && !versionBlocked && !authBusy
+                && CloudSignIn.token(prefs.getString("oauthVerifier", null))) startAuthentication(getIntent());
         refreshSubscriptionClock();
         if (player != null) {
             resetHealthClock(player.getCurrentPosition());
