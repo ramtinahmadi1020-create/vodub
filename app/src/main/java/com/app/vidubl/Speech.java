@@ -20,7 +20,7 @@ import java.util.concurrent.Future;
 
 /** Main-thread playback, serial native inference, and one replaceable pending cue. */
 final class Speech {
-    interface Host { void duck(boolean on); void error(String message); }
+    interface Host { void duck(boolean on); void error(String message); default void sampleCompleted() {} }
 
     private static final long MAX_CUE_WAIT_MS = 3_000;
     private final Context context;
@@ -36,6 +36,7 @@ final class Speech {
     private long serial;
     private boolean active;
     private boolean closed;
+    private boolean samplePlaying;
 
     private static final class Request {
         final String text;
@@ -57,6 +58,7 @@ final class Speech {
     }
 
     void stop() {
+        samplePlaying = false;
         serial++;
         pending = null;
         active = false;
@@ -88,9 +90,12 @@ final class Speech {
         else start(cue);
     }
 
-    void preview(String text, float speed, float volume) {
+    void preview(VoiceModel voice, String text, float speed, float volume) {
         stop();
-        if (!closed) start(new Request(text, speed, volume, Long.MAX_VALUE));
+        if (!closed) {
+            samplePlaying = true;
+            start(new Request(text, speed, volume, Long.MAX_VALUE), voice);
+        }
     }
 
     void unload() {
@@ -136,10 +141,11 @@ final class Speech {
         } finally { if (probe != null) probe.free(); }
     }
 
-    private void start(Request request) {
+    private void start(Request request) { start(request, selected); }
+
+    private void start(Request request, VoiceModel voice) {
         long token = ++serial;
         active = true;
-        VoiceModel voice = selected;
         job = worker.submit(() -> {
             try {
                 load(voice);
@@ -191,15 +197,16 @@ final class Speech {
                 .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length).build();
             short[] samples = new short[pcm.length / 2];
             java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples);
-            if (audio.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException("Audio output unavailable");
+            if (audio.getState() == AudioTrack.STATE_UNINITIALIZED) throw new IllegalStateException("Audio output unavailable");
             boolean audible = false;
             for (short sample : samples) if (sample != 0) { audible = true; break; }
             if (!audible) throw new IllegalStateException("TTS produced silent PCM");
             if (audio.write(samples, 0, samples.length) != samples.length) throw new IllegalStateException("PCM write failed");
+            if (audio.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException("PCM did not initialize audio output");
             int frames = pcm.length / 2;
             audio.setNotificationMarkerPosition(frames);
             audio.setPlaybackPositionUpdateListener(new AudioTrack.OnPlaybackPositionUpdateListener() {
-                @Override public void onMarkerReached(AudioTrack track) { finish(token); }
+                @Override public void onMarkerReached(AudioTrack track) { completePlayback(token); }
                 @Override public void onPeriodicNotification(AudioTrack track) {}
             }, main);
             host.duck(true);
@@ -214,14 +221,24 @@ final class Speech {
 
     private void checkDrain(long token, int frames, long deadline) {
         if (token != serial || audio == null) return;
-        if (audio.getPlaybackHeadPosition() >= frames || SystemClock.elapsedRealtime() >= deadline) finish(token);
+        if (audio.getPlaybackHeadPosition() >= frames) completePlayback(token);
+        else if (SystemClock.elapsedRealtime() >= deadline) fail(token, "Couldn't play narration audio.");
         else main.postDelayed(() -> checkDrain(token, frames, deadline), 100);
+    }
+
+    private void completePlayback(long token) {
+        if (closed || token != serial || !active) return;
+        boolean sample = samplePlaying;
+        samplePlaying = false;
+        finish(token);
+        if (sample) host.sampleCompleted();
     }
 
     private void fail(long token, String message) {
         if (closed || token != serial) return;
-        host.error(message);
+        samplePlaying = false;
         finish(token);
+        host.error(message);
     }
 
     private void finish(long token) {

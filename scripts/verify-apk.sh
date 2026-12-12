@@ -7,7 +7,7 @@ tools=$sdk/build-tools/35.0.0
 unzip -tq "$apk"
 "$tools/apksigner" verify --verbose --min-sdk-version 26 "$apk"
 manifest=$("$tools/aapt" dump badging "$apk")
-grep -Fq "package: name='com.app.vidubl' versionCode='16' versionName='1.2.7'" <<< "$manifest"
+grep -Fq "package: name='com.app.vidubl' versionCode='17' versionName='1.2.7'" <<< "$manifest"
 grep -Fq "sdkVersion:'26'" <<< "$manifest"
 grep -Fq "launchable-activity: name='com.app.vidubl.MainActivity'" <<< "$manifest"
 grep -Fq "leanback-launchable-activity: name='com.app.vidubl.MainActivity'" <<< "$manifest"

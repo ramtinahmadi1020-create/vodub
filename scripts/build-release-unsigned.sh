@@ -9,6 +9,6 @@ sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 : "${sdk:?Set ANDROID_HOME to the Android SDK directory}"
 "$sdk/build-tools/35.0.0/zipalign" -P 16 -f 4 "$src" vidubl-1.2.6-aligned-unsigned.apk
 manifest=$("$sdk/build-tools/35.0.0/aapt" dump badging vidubl-1.2.6-aligned-unsigned.apk)
-grep -Fq "package: name='com.app.vidubl' versionCode='16' versionName='1.2.7'" <<< "$manifest"
+grep -Fq "package: name='com.app.vidubl' versionCode='17' versionName='1.2.7'" <<< "$manifest"
 # Keep the active workflow's legacy upload path; the APK inside declares 1.2.7.
 sha256sum vidubl-1.2.6-aligned-unsigned.apk

@@ -145,6 +145,10 @@ final class PersianUi {
             case "Checking voice engine…": return "در حال آزمایش موتور صدا…";
             case "Downloading voice": return "در حال دانلود صدا";
             case "Retrying download": return "تلاش دوباره برای دانلود";
+            case "Sample only": return "فقط نمونه";
+            case "Unlock this downloaded voice for narration at no charge?": return "این صدای دانلودشده را رایگان برای خواندن زیرنویس فعال می‌کنید؟";
+            case "This downloaded voice is available for samples only.": return "این فایل دانلودشده فقط برای پخش نمونه در دسترس است.";
+            case "Sample playback completed.": return "پخش نمونه کامل شد.";
             default: return english;
         }
     }

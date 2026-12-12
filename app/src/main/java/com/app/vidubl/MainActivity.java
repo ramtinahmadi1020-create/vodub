@@ -802,23 +802,36 @@ public final class MainActivity extends Activity implements Speech.Host {
         List<VoiceModel> ready = new ArrayList<>();
         List<String> names = new ArrayList<>();
         for (VoiceModel voice : VoiceModel.values()) {
-            if (voiceAllowed(voice) && Models.ready(this, voice)) {
+            if (Models.ready(this, voice)) {
                 ready.add(voice);
-                names.add(voice.title);
+                names.add(voice.title + (voiceAllowed(voice) ? "" : " · " + tr("Sample only")));
             }
         }
         if (ready.isEmpty()) { error("Download a voice from your profile first."); return; }
         new AlertDialog.Builder(this).setTitle(tr("Voices"))
             .setSingleChoiceItems(names.toArray(new String[0]), ready.indexOf(playbackVoice), (dialog, which) -> {
-                playbackVoice = ready.get(which);
-                prefs.edit().putString("playbackVoice", playbackVoice.name()).apply();
-                speech.select(playbackVoice);
-                lastCueTime = Long.MIN_VALUE;
-                lastCue = "";
-                if (player != null && player.isPlaying()) syncSpeech();
-                else if (screen.equals("voices")) showVoices();
+                VoiceModel voice = ready.get(which);
                 dialog.dismiss();
+                if (voiceAllowed(voice)) selectDownloadedVoice(voice);
+                else if (BuildConfig.FREE_TEST_VOICES) new AlertDialog.Builder(this).setTitle(voice.title)
+                    .setMessage(tr("Unlock this downloaded voice for narration at no charge?"))
+                    .setNegativeButton(tr("Cancel"), null)
+                    .setPositiveButton(tr("Free test purchase"), (confirmation, action) -> {
+                        prefs.edit().putBoolean("testVoice:" + voice.sku, true).apply();
+                        selectDownloadedVoice(voice);
+                    }).show();
+                else error("This downloaded voice is available for samples only.");
             }).setNegativeButton(tr("Close"), null).show();
+    }
+
+    private void selectDownloadedVoice(VoiceModel voice) {
+        playbackVoice = voice;
+        prefs.edit().putString("playbackVoice", voice.name()).apply();
+        speech.select(voice);
+        lastCueTime = Long.MIN_VALUE;
+        lastCue = "";
+        if (player != null && player.isPlaying()) syncSpeech();
+        else if (screen.equals("voices")) showVoices();
     }
 
     private void applySubs(){if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().setVisibility(showSubs()?View.VISIBLE:View.INVISIBLE);if(subtitleButton!=null)subtitleButton.setText(tr(showSubs()?"Hide subs":"Show subs"));}
@@ -1144,9 +1157,10 @@ public final class MainActivity extends Activity implements Speech.Host {
     }
     @Override public void duck(boolean on) {
         if (player != null) player.setVolume((on ? prefs.getFloat("duck", DEFAULT_DUCK_VOLUME) : 1f) * prefs.getFloat("movieVolume", DEFAULT_MOVIE_VOLUME));
-        if (modelStatus != null && screen.equals("voices")) {
-            modelStatus.setText(tr(on ? "Playing sample…" : "Installed and ready offline"));
-        }
+        if (on && modelStatus != null && screen.equals("voices")) modelStatus.setText(tr("Playing sample…"));
+    }
+    @Override public void sampleCompleted() {
+        if (modelStatus != null && screen.equals("voices")) modelStatus.setText(tr("Sample playback completed."));
     }
     @Override public void error(String message){if(!destroyed){if(modelStatus!=null)modelStatus.setText(tr(message));Toast.makeText(this,tr(message),Toast.LENGTH_SHORT).show();}}
     private void releasePlayer(){
@@ -1281,9 +1295,8 @@ public final class MainActivity extends Activity implements Speech.Host {
 
     private void playFixedVoiceSample(VoiceModel voice) {
         if (!screen.equals("voices") || !Models.ready(this, voice)) return;
-        speech.select(voice);
         modelStatus.setText(tr("Generating sample…"));
-        speech.preview(SubtitleFiles.speech("سلام! این یک نمونه از صدای گویندهٔ فارسی است."),
+        speech.preview(voice, SubtitleFiles.speech("سلام! این یک نمونه از صدای گویندهٔ فارسی است."),
             prefs.getFloat("speed", DEFAULT_NARRATION_SPEED),
             Math.max(0.4f, prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME)));
     }

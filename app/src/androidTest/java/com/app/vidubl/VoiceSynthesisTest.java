@@ -19,6 +19,19 @@ public class VoiceSynthesisTest {
             assertEquals(100, downloaded[0]);
             assertTrue(Models.ready(context, voice));
             Speech.verifySynthesis(Models.root(context, voice));
+            java.util.concurrent.CountDownLatch playback = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<String> failure = new java.util.concurrent.atomic.AtomicReference<>();
+            Speech speech = new Speech(context, new android.os.Handler(android.os.Looper.getMainLooper()), new Speech.Host() {
+                @Override public void duck(boolean enabled) {}
+                @Override public void error(String message) { failure.set(message); playback.countDown(); }
+                @Override public void sampleCompleted() { playback.countDown(); }
+            });
+            try {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                    speech.preview(voice, "سلام، این یک آزمون صدا است.", 1f, 1f));
+                assertTrue("AudioTrack must finish playback", playback.await(60, java.util.concurrent.TimeUnit.SECONDS));
+                assertNull(failure.get());
+            } finally { InstrumentationRegistry.getInstrumentation().runOnMainSync(speech::close); }
         } finally { Models.delete(Models.root(context, voice)); }
     }
 }
