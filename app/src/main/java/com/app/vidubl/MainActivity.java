@@ -155,7 +155,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private android.widget.ProgressBar subscriptionProgress;
 
     private boolean voiceAllowed(VoiceModel voice) {
-        return (BuildConfig.DEBUG && BuildConfig.FREE_TEST_VOICES) || voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
+        return BuildConfig.FREE_TEST_VOICES || voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
     }
     private boolean previewEnabled() { return BuildConfig.DEBUG && (!BuildConfig.CLOUD_LOGIN_REQUIRED || BuildConfig.TEST_CHECKOUT) && prefs.getBoolean("commercePreview", false); }
     private boolean trialEnabled() { return BuildConfig.CLOUD_LOGIN_REQUIRED || previewEnabled(); }
@@ -1223,7 +1223,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         LinearLayout list = scroll();
         modelStatus = text(voiceBusy ? "Preparing voice…" : "Download a voice once to use it offline.", 14, MUTED);
         add(list, modelStatus);
-        if (BuildConfig.DEBUG && BuildConfig.FREE_TEST_VOICES) add(list, text("All voices are free in this test build.", 15, FG));
+        if (BuildConfig.FREE_TEST_VOICES) add(list, text("All voices are free in this test build.", 15, FG));
         for (VoiceModel voice : VoiceModel.values()) {
             add(list, text(voice.title + " · " + String.format(Locale.ROOT, "%.1f MB", voice.bytes / 1_000_000f), 18, FG));
             boolean installed = Models.ready(this, voice);
