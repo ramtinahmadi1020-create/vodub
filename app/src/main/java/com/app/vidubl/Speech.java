@@ -77,7 +77,7 @@ final class Speech {
         if (closed || !Models.ready(context, voice)) return;
         worker.execute(() -> {
             try { load(voice); }
-            catch (RuntimeException | LinkageError e) { Log.w("VidublSpeech", "Model warm-up failed", e); }
+            catch (java.io.IOException | RuntimeException | LinkageError e) { Log.w("VidublSpeech", "Model warm-up failed", e); }
         });
     }
 
