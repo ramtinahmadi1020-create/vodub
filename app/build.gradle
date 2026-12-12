@@ -10,17 +10,16 @@ android {
         buildConfigField "boolean", "TEST_CHECKOUT", (project.findProperty("vidublTestCheckout") == "true" ? "true" : "false")
         buildConfigField "boolean", "FREE_TEST_VOICES", (project.findProperty("vidublFreeTestVoices") == "true" ? "true" : "false")
         targetSdk 34
-        versionCode 14
-        versionName '1.2.6'
+        versionCode 15
+        versionName '1.2.7'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
-    def qaVoiceRelease = project.findProperty("vidublQaVoiceRelease") == "true"
     buildTypes {
         release {
             buildConfigField "boolean", "CLOUD_LOGIN_REQUIRED", "true"
             buildConfigField "boolean", "TEST_CHECKOUT", "false"
-            buildConfigField "boolean", "FREE_TEST_VOICES", qaVoiceRelease ? "true" : "false"
-            if (qaVoiceRelease) versionNameSuffix "-voice-test"
+            // 1.2.7 temporarily unlocks voices for evaluation without granting ownership.
+            buildConfigField "boolean", "FREE_TEST_VOICES", "true"
         }
     }
     sourceSets.androidTest.assets.srcDir('src/test/resources')
