@@ -1297,7 +1297,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         if (!screen.equals("voices") || !Models.ready(this, voice)) return;
         modelStatus.setText(tr("Generating sample…"));
         speech.preview(voice, SubtitleFiles.speech("سلام! این یک نمونه از صدای گویندهٔ فارسی است."),
-            prefs.getFloat("speed", DEFAULT_NARRATION_SPEED),
+            1f,
             Math.max(0.4f, prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME)));
     }
 

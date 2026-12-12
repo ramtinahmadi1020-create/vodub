@@ -131,10 +131,10 @@ final class Speech {
         OfflineTts probe = null;
         try {
             probe = openEngine(dir);
-            GeneratedAudio audio = probe.generate("سلام، این یک آزمون صدا است.", 0, 1.0f);
-            if (probe.sampleRate() > 0 && audio.getSampleRate() == probe.sampleRate()) {
-                for (float sample : audio.getSamples()) if (NarrationGain.toPcm(sample, 1f) != 0) return;
-            }
+            String phrase = SubtitleFiles.speech("سلام، این یک آزمون برای خواندن جملهٔ فارسی است.");
+            GeneratedAudio audio = probe.generate(phrase, 0, 1.0f);
+            if (audio.getSampleRate() == probe.sampleRate()
+                    && VoiceSignal.usable(audio.getSamples(), audio.getSampleRate(), phrase)) return;
             throw new java.io.IOException("Voice did not synthesize audible PCM");
         } catch (RuntimeException | LinkageError failure) {
             throw new java.io.IOException("Voice engine could not load the model", failure);
@@ -170,13 +170,16 @@ final class Speech {
         for (int i = 0; i < parts.length; i++) {
             if (Thread.currentThread().isInterrupted()) return new byte[0];
             if (!parts[i].trim().isEmpty()) {
-                GeneratedAudio generated = engine.generate(parts[i].trim(), 0, request.speed);
-                if (generated.getSampleRate() == rate) {
-                    for (float f : generated.getSamples()) {
-                        short sample = NarrationGain.toPcm(f, request.volume);
-                        pcm.write(sample & 255);
-                        pcm.write((sample >>> 8) & 255);
-                    }
+                String phrase = parts[i].trim();
+                GeneratedAudio generated = engine.generate(phrase, 0, request.speed);
+                if (!usable(generated, rate, phrase) && Math.abs(request.speed - 1f) > .001f) {
+                    generated = engine.generate(phrase, 0, 1f);
+                }
+                if (!usable(generated, rate, phrase)) throw new IllegalStateException("Incomplete Persian synthesis");
+                for (float f : generated.getSamples()) {
+                    short sample = NarrationGain.toPcm(f, request.volume);
+                    pcm.write(sample & 255);
+                    pcm.write((sample >>> 8) & 255);
                 }
             }
             if (i + 1 < parts.length && pcm.size() > 0) {
@@ -185,6 +188,10 @@ final class Speech {
             }
         }
         return pcm.toByteArray();
+    }
+
+    private static boolean usable(GeneratedAudio audio, int rate, String phrase) {
+        return audio != null && audio.getSampleRate() == rate && VoiceSignal.usable(audio.getSamples(), rate, phrase);
     }
 
     private void play(byte[] pcm, int rate, long token) {

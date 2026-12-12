@@ -10,7 +10,7 @@ android {
         buildConfigField "boolean", "TEST_CHECKOUT", (project.findProperty("vidublTestCheckout") == "true" ? "true" : "false")
         buildConfigField "boolean", "FREE_TEST_VOICES", (project.findProperty("vidublFreeTestVoices") == "true" ? "true" : "false")
         targetSdk 34
-        versionCode 17
+        versionCode 18
         versionName '1.2.7'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
