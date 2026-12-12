@@ -18,7 +18,8 @@ public class VoiceSynthesisTest {
             Models.install(context, voice, false, (percent, attempt) -> downloaded[0] = percent);
             assertEquals(100, downloaded[0]);
             assertTrue(Models.ready(context, voice));
-            Speech.verifySynthesis(Models.root(context, voice));
+            assertFalse(new java.io.File(Models.root(context, voice).getParentFile(), ".installing").exists());
+            Speech.verifySynthesis(context, Models.root(context, voice));
             java.util.concurrent.CountDownLatch playback = new java.util.concurrent.CountDownLatch(1);
             java.util.concurrent.atomic.AtomicReference<String> failure = new java.util.concurrent.atomic.AtomicReference<>();
             Speech speech = new Speech(context, new android.os.Handler(android.os.Looper.getMainLooper()), new Speech.Host() {

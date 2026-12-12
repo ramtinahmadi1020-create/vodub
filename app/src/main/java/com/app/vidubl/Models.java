@@ -19,6 +19,31 @@ final class Models {
         return valid(dir) && new File(dir, ".verified-" + voice.hash).isFile();
     }
     static boolean valid(File dir) { return model(dir)!=null && new File(dir,"tokens.txt").isFile() && new File(dir,"espeak-ng-data/phontab").isFile(); }
+    // Sherpa initializes eSpeak once per process and retains this path for
+    // lazy language/dictionary reads. Never point it at a removable voice.
+    static synchronized File phonemizer(Context context, File voiceDir) throws IOException {
+        File shared = new File(context.getFilesDir(), "phonemizer-v1");
+        if (!shared.isDirectory()) {
+            File stage = new File(context.getFilesDir(), ".phonemizer-v1");
+            delete(stage);
+            try {
+                copyTree(new File(voiceDir, "espeak-ng-data"), new File(stage, "espeak-ng-data"));
+                if (!stage.renameTo(shared)) throw new IOException("Cannot publish phonemizer data");
+            } finally { delete(stage); }
+        }
+        return new File(shared, "espeak-ng-data");
+    }
+
+    private static void copyTree(File source, File target) throws IOException {
+        if (source.isDirectory()) {
+            File[] children = source.listFiles();
+            if (children == null || !target.mkdirs()) throw new IOException("Cannot copy phonemizer data");
+            for (File child : children) copyTree(child, new File(target, child.getName()));
+        } else {
+            java.nio.file.Files.copy(source.toPath(), target.toPath());
+        }
+    }
+
     static long size(File f) { if (!f.isDirectory()) return f.length(); File[] files=f.listFiles(); long n=0; if(files!=null) for(File x:files)n+=size(x); return n; }
     static void delete(File f) { File[] files=f.listFiles(); if(files!=null)for(File x:files)delete(x); f.delete(); }
     interface Progress { void update(int percent, int attempt); }
@@ -76,7 +101,7 @@ final class Models {
             }
             File[] folders=unpack.listFiles(); File payload=valid(unpack)?unpack:folders!=null&&folders.length==1?folders[0]:new File(unpack, voice.archive.replace(".tar.bz2", ""));
             if(!valid(payload))throw new IOException("Unsupported model layout");
-            Speech.verifySynthesis(payload);
+            Speech.verifySynthesis(c, payload);
             if (!new File(payload, ".verified-" + voice.hash).createNewFile()) throw new IOException("Cannot mark model verified");
             delete(target);
             if (!payload.renameTo(target)) throw new IOException("Cannot install voice archive");

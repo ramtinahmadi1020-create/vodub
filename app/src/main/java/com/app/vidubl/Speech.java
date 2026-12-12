@@ -103,21 +103,21 @@ final class Speech {
         worker.execute(this::freeEngine);
     }
 
-    private void load(VoiceModel voice) {
+    private void load(VoiceModel voice) throws java.io.IOException {
         if (!Models.ready(context, voice)) throw new IllegalStateException("Voice is not installed");
         if (engine != null && loaded == voice) return;
         freeEngine();
-        engine = openEngine(Models.root(context, voice));
+        engine = openEngine(context, Models.root(context, voice));
         loaded = voice;
     }
 
-    private static OfflineTts openEngine(File dir) {
+    private static OfflineTts openEngine(Context context, File dir) throws java.io.IOException {
         File model = Models.model(dir);
         if (model == null) throw new IllegalStateException("Persian model is missing");
         OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
         vits.setModel(model.getAbsolutePath());
         vits.setTokens(new File(dir, "tokens.txt").getAbsolutePath());
-        vits.setDataDir(new File(dir, "espeak-ng-data").getAbsolutePath());
+        vits.setDataDir(Models.phonemizer(context, dir).getAbsolutePath());
         OfflineTtsModelConfig modelConfig = new OfflineTtsModelConfig();
         modelConfig.setVits(vits);
         modelConfig.setNumThreads(2);
@@ -127,15 +127,16 @@ final class Speech {
         return new OfflineTts(null, config);
     }
 
-    static void verifySynthesis(File dir) throws java.io.IOException {
+    static void verifySynthesis(Context context, File dir) throws java.io.IOException {
         OfflineTts probe = null;
         try {
-            probe = openEngine(dir);
+            probe = openEngine(context, dir);
             String phrase = SubtitleFiles.speech("سلام، این یک آزمون برای خواندن جملهٔ فارسی است.");
             GeneratedAudio audio = probe.generate(phrase, 0, 1.0f);
             if (audio.getSampleRate() == probe.sampleRate()
                     && VoiceSignal.usable(audio.getSamples(), audio.getSampleRate(), phrase)) return;
-            throw new java.io.IOException("Voice did not synthesize audible PCM");
+            throw new java.io.IOException("Voice did not synthesize audible PCM: " + audio.getSamples().length
+                + " frames at " + audio.getSampleRate() + " Hz (engine " + probe.sampleRate() + " Hz)");
         } catch (RuntimeException | LinkageError failure) {
             throw new java.io.IOException("Voice engine could not load the model", failure);
         } finally { if (probe != null) probe.free(); }
@@ -156,7 +157,7 @@ final class Speech {
                     if (rate <= 0 || pcm.length == 0) fail(token, "The model did not generate any audio.");
                     else play(pcm, rate, token);
                 });
-            } catch (RuntimeException | LinkageError e) {
+            } catch (java.io.IOException | RuntimeException | LinkageError e) {
                 Log.e("VidublSpeech", "Persian synthesis failed", e);
                 main.post(() -> fail(token, "Couldn't generate Persian audio. Check your free storage and retry."));
             }
