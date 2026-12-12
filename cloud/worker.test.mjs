@@ -161,3 +161,33 @@ test('automation docs are public but catalog token cannot set version or delete'
   const result=await worker.fetch(request('/api/automation?action=list',{method:'POST',headers:{Authorization:`Bearer ${token}`}}),{...config,DB});
   assert.deepEqual(await result.json(),{items:[{id:1,title:'Demo'}],next:null});
 });
+
+test('gift redemption resolves account from session and returns cloud expiry without a store receipt', async () => {
+  let claim;
+  const DB = {prepare(sql) { return {
+    first: async () => null,
+    bind: (...args) => ({first: async () => {
+      if (sql.includes('FROM sessions')) return {google_sub:'gift-account'};
+      if (sql.includes('INSERT INTO coupon_claims')) {
+        assert.equal(args[0],'gift-account');
+        assert.match(args[2],/^[a-f0-9]{64}$/);
+        if (claim) return null;
+        claim = args;
+        return {sku:'vodub_pass_1m'};
+      }
+      assert.deepEqual(args,['gift-account']);
+      return {expires:2000000000};
+    }}),
+  }; }};
+  const redeem = headers => worker.fetch(request('/api/coupons/redeem',{
+    method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',...headers},body:'code=TEST10',
+  }),{...env,DB});
+  assert.equal((await redeem({})).status,401);
+  const auth={Authorization:`Bearer ${'a'.repeat(64)}`};
+  const result=await redeem(auth);
+  assert.equal(result.status,200);
+  const body=await result.json();
+  assert.equal(body.sku,'vodub_pass_1m');
+  assert.equal(body.expires,2000000000);
+  assert.equal((await redeem(auth)).status,404);
+});

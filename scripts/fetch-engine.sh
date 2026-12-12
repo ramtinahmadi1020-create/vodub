@@ -62,7 +62,7 @@ else
       tail -25 "$log"
       done
       # Artifact uses cloud login; offline smoke tests above use the default debug build.
-      "$real_gradle" --no-daemon -PvidublCloudLogin=true assembleDebug || exit "$?"
+      "$real_gradle" --no-daemon -PvidublCloudLogin=true -PvidublFreeTestVoices=true assembleDebug || exit "$?"
       bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk || exit "$?"
       ;;
   esac

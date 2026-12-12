@@ -132,6 +132,11 @@ final class PersianUi {
             case "Buy voice": return "خرید صدا";
             case "In-app purchases are being prepared.": return "خرید درون‌برنامه‌ای در حال آماده‌سازی است.";
             case "Episodes": return "قسمت‌ها";
+            case "Thank you for your test purchase": return "ممنون از خرید آزمایشی شما";
+            case "Refresh account": return "به‌روزرسانی وضعیت حساب";
+            case "Voices": return "صداها";
+            case "Download a voice from your profile first.": return "ابتدا یک صدا را از پروفایل دانلود کنید.";
+            case "All voices are free in this test build.": return "در این نسخهٔ آزمایشی همهٔ صداها رایگان‌اند.";
             default: return english;
         }
     }

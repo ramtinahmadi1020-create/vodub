@@ -174,6 +174,10 @@ final class Speech {
                 .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length).build();
             short[] samples = new short[pcm.length / 2];
             java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples);
+            if (audio.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException("Audio output unavailable");
+            boolean audible = false;
+            for (short sample : samples) if (sample != 0) { audible = true; break; }
+            if (!audible) throw new IllegalStateException("TTS produced silent PCM");
             if (audio.write(samples, 0, samples.length) != samples.length) throw new IllegalStateException("PCM write failed");
             int frames = pcm.length / 2;
             audio.setNotificationMarkerPosition(frames);

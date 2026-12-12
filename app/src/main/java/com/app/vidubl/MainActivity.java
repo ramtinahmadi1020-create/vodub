@@ -155,9 +155,9 @@ public final class MainActivity extends Activity implements Speech.Host {
     private android.widget.ProgressBar subscriptionProgress;
 
     private boolean voiceAllowed(VoiceModel voice) {
-        return voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
+        return (BuildConfig.DEBUG && BuildConfig.FREE_TEST_VOICES) || voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
     }
-    private boolean previewEnabled() { return BuildConfig.DEBUG && !BuildConfig.CLOUD_LOGIN_REQUIRED && prefs.getBoolean("commercePreview", false); }
+    private boolean previewEnabled() { return BuildConfig.DEBUG && (!BuildConfig.CLOUD_LOGIN_REQUIRED || BuildConfig.TEST_CHECKOUT) && prefs.getBoolean("commercePreview", false); }
     private boolean trialEnabled() { return BuildConfig.CLOUD_LOGIN_REQUIRED || previewEnabled(); }
     private boolean accessActive(long now) { return (authenticated && SystemClock.elapsedRealtime() < cloudExpiryElapsed) || (previewEnabled() && prefs.getLong("previewExpiry", 0) > now); }
     private long quotaLeft(long now) {
@@ -494,6 +494,12 @@ public final class MainActivity extends Activity implements Speech.Host {
         for (int i = 0; i < items.length(); i++) ownedVoices.add(items.optString(i));
     }
 
+    private void showTestPurchaseComplete() {
+        new AlertDialog.Builder(this).setTitle(tr("Thank you for your test purchase"))
+            .setMessage(tr("Preview only: no payment is collected."))
+            .setPositiveButton(android.R.string.ok, null).show();
+    }
+
     private void showSubscriptions() {
         releasePlayer();
         startScreen("subscriptions", "Subscriptions");
@@ -507,12 +513,23 @@ public final class MainActivity extends Activity implements Speech.Host {
         BillingCatalog.Store store = BillingCatalog.storeForInstaller(installer, tvMode);
         if (store == BillingCatalog.Store.PHONE_ONLY) {
             add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 18, FG));
+            if (authenticated) {
+                TextView status = text("Checking subscription…", 16, FG);
+                add(list, status);
+                refreshAccount(status);
+                add(list, button("Refresh account", () -> {
+                    status.setText(tr("Checking subscription…"));
+                    refreshAccount(status);
+                }));
+                add(list, button("Discount code", this::checkCoupon));
+            }
             return;
         }
         add(list, text(store == BillingCatalog.Store.UNSUPPORTED ? "Install from Myket to purchase." :
             (store == BillingCatalog.Store.MYKET ? "Myket" : "Cafe Bazaar"), 18, FG));
         add(list, text("Purchases are not enabled yet.", 15, MUTED));
-        if (!BuildConfig.DEBUG || BuildConfig.CLOUD_LOGIN_REQUIRED) {
+        if (authenticated) add(list, button("Discount code", this::checkCoupon));
+        if (!BuildConfig.DEBUG || (BuildConfig.CLOUD_LOGIN_REQUIRED && !BuildConfig.TEST_CHECKOUT)) {
             add(list, button("Buy subscription", () -> error("In-app purchases are being prepared.")));
             return;
         }
@@ -539,6 +556,7 @@ public final class MainActivity extends Activity implements Speech.Host {
                         prefs.edit().putLong("previewStart", start)
                             .putLong("previewExpiry", PreviewAccess.extend(now, expiry, pass.months)).apply();
                         refreshSubscriptionClock();
+                        showTestPurchaseComplete();
                     }).show();
             }));
         }
@@ -780,6 +798,28 @@ public final class MainActivity extends Activity implements Speech.Host {
     private static String key(Uri uri){return UUID.nameUUIDFromBytes(uri.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
     private boolean showSubs(){return prefs.getBoolean("display",true);}
     private boolean readSubs(){return prefs.getBoolean("speech",true);}
+    private void pickPlaybackVoice() {
+        List<VoiceModel> ready = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (VoiceModel voice : VoiceModel.values()) {
+            if (voiceAllowed(voice) && Models.ready(this, voice)) {
+                ready.add(voice);
+                names.add(voice.title);
+            }
+        }
+        if (ready.isEmpty()) { error("Download a voice from your profile first."); return; }
+        new AlertDialog.Builder(this).setTitle(tr("Voices"))
+            .setSingleChoiceItems(names.toArray(new String[0]), ready.indexOf(playbackVoice), (dialog, which) -> {
+                playbackVoice = ready.get(which);
+                prefs.edit().putString("playbackVoice", playbackVoice.name()).apply();
+                speech.select(playbackVoice);
+                lastCueTime = Long.MIN_VALUE;
+                lastCue = "";
+                if (player != null && player.isPlaying()) syncSpeech();
+                dialog.dismiss();
+            }).setNegativeButton(tr("Close"), null).show();
+    }
+
     private void applySubs(){if(playerView!=null&&playerView.getSubtitleView()!=null)playerView.getSubtitleView().setVisibility(showSubs()?View.VISIBLE:View.INVISIBLE);if(subtitleButton!=null)subtitleButton.setText(tr(showSubs()?"Hide subs":"Show subs"));}
     private void open(Uri uri,String title,long position){
         open(uri, title, position, 0, true);
@@ -841,6 +881,7 @@ public final class MainActivity extends Activity implements Speech.Host {
             applySubs();
         });
         tools.addView(subtitleButton);
+        tools.addView(button("Voices", this::pickPlaybackVoice));
         tools.addView(button("Settings", this::showSettings));
         overlay.addView(tools);
         if (tvMode) {
@@ -1182,6 +1223,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         LinearLayout list = scroll();
         modelStatus = text(voiceBusy ? "Preparing voice…" : "Download a voice once to use it offline.", 14, MUTED);
         add(list, modelStatus);
+        if (BuildConfig.DEBUG && BuildConfig.FREE_TEST_VOICES) add(list, text("All voices are free in this test build.", 15, FG));
         for (VoiceModel voice : VoiceModel.values()) {
             add(list, text(voice.title + " · " + String.format(Locale.ROOT, "%.1f MB", voice.bytes / 1_000_000f), 18, FG));
             boolean installed = Models.ready(this, voice);
@@ -1193,9 +1235,9 @@ public final class MainActivity extends Activity implements Speech.Host {
                 }
                 add(list, text(tr("Purchase pending store setup") + " · 10,000 " + tr("toman"), 14, MUTED));
                 if (tvMode) add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 14, MUTED));
-                if (!tvMode && (!BuildConfig.DEBUG || BuildConfig.CLOUD_LOGIN_REQUIRED))
+                if (!tvMode && (!BuildConfig.DEBUG || (BuildConfig.CLOUD_LOGIN_REQUIRED && !BuildConfig.TEST_CHECKOUT)))
                     add(list, button("Buy voice", () -> error("In-app purchases are being prepared.")));
-                if (BuildConfig.DEBUG && !BuildConfig.CLOUD_LOGIN_REQUIRED && !tvMode) add(list, button("Preview model purchase", () -> {
+                if (BuildConfig.DEBUG && (!BuildConfig.CLOUD_LOGIN_REQUIRED || BuildConfig.TEST_CHECKOUT) && !tvMode) add(list, button("Preview model purchase", () -> {
                     if (!previewEnabled()) { error("Enable local commerce preview"); return; }
                     new AlertDialog.Builder(this).setTitle(voice.title)
                         .setMessage(tr("Preview only: no payment is collected."))
@@ -1203,6 +1245,7 @@ public final class MainActivity extends Activity implements Speech.Host {
                         .setPositiveButton(tr("Simulate"), (dialog, which) -> {
                             prefs.edit().putBoolean("previewVoice:" + voice.sku, true).apply();
                             showVoices();
+                            showTestPurchaseComplete();
                         }).show();
                 }));
                 continue;
@@ -1217,9 +1260,21 @@ public final class MainActivity extends Activity implements Speech.Host {
                     speech.select(voice);
                     showVoices();
                 }));
-                add(list, button("Play voice sample", () -> requestVoiceSample(voice)));
+                Button sample = button("Play voice sample", () -> requestVoiceSample(voice));
+                add(list, sample);
+                if (tvMode && voice.isFree()) {
+                    sample.setFocusableInTouchMode(true);
+                    sample.requestFocus();
+                }
                 add(list, button("Remove voice", () -> changeVoice(voice, false)));
-            } else add(list, button("Download voice", () -> changeVoice(voice, true)));
+            } else {
+                Button download = button("Download voice", () -> changeVoice(voice, true));
+                add(list, download);
+                if (tvMode && voice.isFree()) {
+                    download.setFocusableInTouchMode(true);
+                    download.requestFocus();
+                }
+            }
         }
     }
 
