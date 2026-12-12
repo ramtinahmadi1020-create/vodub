@@ -1,0 +1,15 @@
+{
+  "name": "vodub-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check worker-source.mjs && node --check worker.mjs",
+    "bundle": "node bundle.mjs"
+  },
+  "dependencies": {
+    "jose": "6.1.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

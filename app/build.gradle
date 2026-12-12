@@ -1,0 +1,38 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.app.vidubl'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.app.vidubl'
+        minSdk 26
+        buildConfigField "boolean", "CLOUD_LOGIN_REQUIRED", (project.findProperty("vidublCloudLogin") == "true" ? "true" : "false")
+        buildConfigField "boolean", "TEST_CHECKOUT", (project.findProperty("vidublTestCheckout") == "true" ? "true" : "false")
+        buildConfigField "boolean", "FREE_TEST_VOICES", (project.findProperty("vidublFreeTestVoices") == "true" ? "true" : "false")
+        targetSdk 34
+        versionCode 13
+        versionName '1.2.6'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildTypes {
+        release {
+            buildConfigField "boolean", "CLOUD_LOGIN_REQUIRED", "true"
+            buildConfigField "boolean", "TEST_CHECKOUT", "false"
+            buildConfigField "boolean", "FREE_TEST_VOICES", "false"
+        }
+    }
+    sourceSets.androidTest.assets.srcDir('src/test/resources')
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.6.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.6.1'
+    implementation 'androidx.media3:media3-ui:1.6.1'
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation files('libs/sherpa.aar')
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+}

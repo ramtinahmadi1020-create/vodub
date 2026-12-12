@@ -1,0 +1,8 @@
+pluginManagement { repositories { mavenCentral(); google(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories {
+    mavenCentral(); google()
+    maven { url 'https://maven.myket.ir'; content { includeGroup 'ir.myket' } }
+    maven { url 'https://jitpack.io'; content { includeGroup 'com.github.cafebazaar.Poolakey' } }
+} }
+rootProject.name = 'vidubl'
+include ':app'
