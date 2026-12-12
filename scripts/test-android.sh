@@ -63,3 +63,11 @@ if ! "$1" --no-daemon connectedDebugAndroidTest > /tmp/vidubl-instrumentation.lo
   exit 1
 fi
 cat /tmp/vidubl-instrumentation.log
+
+# Run an actual download + native Persian synthesis after offline smoke tests.
+# Android TV runners known to crash System UI return earlier, never report a pass.
+adb shell svc wifi enable || true
+adb shell svc data enable || true
+"$1" --no-daemon connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.app.vidubl.VoiceSynthesisTest \
+  -Pandroid.testInstrumentationRunnerArguments.voiceNetwork=true

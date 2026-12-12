@@ -21,7 +21,16 @@ final class Models {
     static boolean valid(File dir) { return model(dir)!=null && new File(dir,"tokens.txt").isFile() && new File(dir,"espeak-ng-data/phontab").isFile(); }
     static long size(File f) { if (!f.isDirectory()) return f.length(); File[] files=f.listFiles(); long n=0; if(files!=null) for(File x:files)n+=size(x); return n; }
     static void delete(File f) { File[] files=f.listFiles(); if(files!=null)for(File x:files)delete(x); f.delete(); }
-    static synchronized void install(Context c, VoiceModel voice, boolean allowModelDownload) throws IOException {
+    interface Progress { void update(int percent, int attempt); }
+    static synchronized void install(Context c, VoiceModel voice, boolean allowed, Progress progress) throws IOException {
+        if (!voice.isFree() && !allowed) throw new IOException("Model download is not authorized");
+        for (int attempt = 1; ; attempt++) {
+            try { installOnce(c, voice, progress, attempt); return; }
+            catch (IOException e) { if (attempt == 2 || Thread.currentThread().isInterrupted()) throw e; }
+        }
+    }
+
+    private static void installOnce(Context c, VoiceModel voice, Progress progress, int attempt) throws IOException {
         File target=root(c, voice), parent=target.getParentFile();
         if (ready(c, voice)) return;
         if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Storage unavailable");
@@ -32,17 +41,20 @@ final class Models {
             try { digest = MessageDigest.getInstance("SHA-256"); }
             catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
             byte[] buf = new byte[32768];
-            if (!voice.isFree() && !allowModelDownload) throw new IOException("Model download is not authorized");
+            progress.update(0, attempt);
             java.net.HttpURLConnection connection = (java.net.HttpURLConnection) new java.net.URL(RELEASE + voice.archive).openConnection();
             connection.setConnectTimeout(20_000);
             connection.setReadTimeout(30_000);
             try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(archive)) {
                 long n = 0;
-                int r;
+                int r, previous = 0;
                 while ((r = in.read(buf)) != -1) {
                     if ((n += r) > voice.bytes) throw new IOException("Unexpected voice archive size");
                     digest.update(buf, 0, r);
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
                     out.write(buf, 0, r);
+                    int percent = (int)(n * 100L / voice.bytes);
+                    if (percent != previous) { progress.update(percent, attempt); previous = percent; }
                 }
                 if (n != voice.bytes) throw new IOException("Incomplete voice archive");
             } finally { connection.disconnect(); }
@@ -64,6 +76,7 @@ final class Models {
             }
             File[] folders=unpack.listFiles(); File payload=valid(unpack)?unpack:folders!=null&&folders.length==1?folders[0]:new File(unpack, voice.archive.replace(".tar.bz2", ""));
             if(!valid(payload))throw new IOException("Unsupported model layout");
+            Speech.verifySynthesis(payload);
             if (!new File(payload, ".verified-" + voice.hash).createNewFile()) throw new IOException("Cannot mark model verified");
             delete(target);
             if (!payload.renameTo(target)) throw new IOException("Cannot install voice archive");

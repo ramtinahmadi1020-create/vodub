@@ -155,7 +155,7 @@ public final class MainActivity extends Activity implements Speech.Host {
     private android.widget.ProgressBar subscriptionProgress;
 
     private boolean voiceAllowed(VoiceModel voice) {
-        return BuildConfig.FREE_TEST_VOICES || voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
+        return (BuildConfig.FREE_TEST_VOICES && !voice.isFree() && prefs.getBoolean("testVoice:" + voice.sku, false)) || voice.isFree() || (authenticated && ownedVoices.contains(voice.sku)) || (previewEnabled() && prefs.getBoolean("previewVoice:" + voice.sku, false));
     }
     private boolean previewEnabled() { return BuildConfig.DEBUG && (!BuildConfig.CLOUD_LOGIN_REQUIRED || BuildConfig.TEST_CHECKOUT) && prefs.getBoolean("commercePreview", false); }
     private boolean trialEnabled() { return BuildConfig.CLOUD_LOGIN_REQUIRED || previewEnabled(); }
@@ -816,6 +816,7 @@ public final class MainActivity extends Activity implements Speech.Host {
                 lastCueTime = Long.MIN_VALUE;
                 lastCue = "";
                 if (player != null && player.isPlaying()) syncSpeech();
+                else if (screen.equals("voices")) showVoices();
                 dialog.dismiss();
             }).setNegativeButton(tr("Close"), null).show();
     }
@@ -881,7 +882,6 @@ public final class MainActivity extends Activity implements Speech.Host {
             applySubs();
         });
         tools.addView(subtitleButton);
-        tools.addView(button("Voices", this::pickPlaybackVoice));
         tools.addView(button("Settings", this::showSettings));
         overlay.addView(tools);
         if (tvMode) {
@@ -1208,6 +1208,7 @@ public final class MainActivity extends Activity implements Speech.Host {
         slider(content, "Narration volume", "narrationGainV2", 0, NarrationGain.MAX, DEFAULT_NARRATION_VOLUME);
         slider(content, "Movie volume", "movieVolume", 0, 1, DEFAULT_MOVIE_VOLUME);
         slider(content, "Movie volume during narration", "duck", 0, 1, DEFAULT_DUCK_VOLUME);
+        add(content, button("Choose downloaded voice", this::pickPlaybackVoice));
         if (!BuildConfig.CLOUD_LOGIN_REQUIRED) add(content, button("Voice models", this::showVoices));
         View spacing = new View(this);
         content.addView(spacing, new LinearLayout.LayoutParams(-1, d(16), 1));
@@ -1223,7 +1224,8 @@ public final class MainActivity extends Activity implements Speech.Host {
         LinearLayout list = scroll();
         modelStatus = text(voiceBusy ? "Preparing voice…" : "Download a voice once to use it offline.", 14, MUTED);
         add(list, modelStatus);
-        if (BuildConfig.FREE_TEST_VOICES) add(list, text("All voices are free in this test build.", 15, FG));
+        if (BuildConfig.FREE_TEST_VOICES) add(list, text("Voice test purchases are free. No payment is collected.", 15, FG));
+        add(list, button("Choose downloaded voice", this::pickPlaybackVoice));
         for (VoiceModel voice : VoiceModel.values()) {
             add(list, text(voice.title + " · " + String.format(Locale.ROOT, "%.1f MB", voice.bytes / 1_000_000f), 18, FG));
             boolean installed = Models.ready(this, voice);
@@ -1231,45 +1233,34 @@ public final class MainActivity extends Activity implements Speech.Host {
             if (!voiceAllowed(voice)) {
                 if (!voiceBusy) {
                     add(list, button("Play voice sample", () -> requestVoiceSample(voice)));
-                    if (installed) add(list, button("Remove sample download", () -> changeVoice(voice, false)));
+                    if (installed) add(list, button("Remove sample download", () -> confirmVoiceRemoval(voice)));
                 }
-                add(list, text(tr("Purchase pending store setup") + " · 10,000 " + tr("toman"), 14, MUTED));
-                if (tvMode) add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 14, MUTED));
-                if (!tvMode && (!BuildConfig.DEBUG || (BuildConfig.CLOUD_LOGIN_REQUIRED && !BuildConfig.TEST_CHECKOUT)))
-                    add(list, button("Buy voice", () -> error("In-app purchases are being prepared.")));
-                if (BuildConfig.DEBUG && (!BuildConfig.CLOUD_LOGIN_REQUIRED || BuildConfig.TEST_CHECKOUT) && !tvMode) add(list, button("Preview model purchase", () -> {
-                    if (!previewEnabled()) { error("Enable local commerce preview"); return; }
-                    new AlertDialog.Builder(this).setTitle(voice.title)
-                        .setMessage(tr("Preview only: no payment is collected."))
-                        .setNegativeButton(tr("Cancel"), null)
-                        .setPositiveButton(tr("Simulate"), (dialog, which) -> {
-                            prefs.edit().putBoolean("previewVoice:" + voice.sku, true).apply();
-                            showVoices();
-                            showTestPurchaseComplete();
-                        }).show();
-                }));
+                if (BuildConfig.FREE_TEST_VOICES) {
+                    if (!voiceBusy) add(list, button("Free test purchase", () -> {
+                        prefs.edit().putBoolean("testVoice:" + voice.sku, true).apply();
+                        showVoices();
+                        showTestPurchaseComplete();
+                    }));
+                } else if (tvMode) add(list, text("Buy on your Android phone, then use the same Google account on this TV.", 14, MUTED));
+                else add(list, button("Buy voice", () -> error("In-app purchases are being prepared.")));
                 continue;
             }
             add(list, text(voice.isFree() ? (installed ? "Default voice · Installed" : "Default voice · Free")
                 : (installed ? "Voice installed" : "Voice available to download"), 14, MUTED));
             if (voiceBusy) continue;
             if (installed) {
-                if (playbackVoice != voice) add(list, button("Use this voice", () -> {
-                    playbackVoice = voice;
-                    prefs.edit().putString("playbackVoice", voice.name()).apply();
-                    speech.select(voice);
-                    showVoices();
-                }));
+                if (playbackVoice == voice) add(list, text("Selected for narration", 14, FG));
                 Button sample = button("Play voice sample", () -> requestVoiceSample(voice));
                 add(list, sample);
                 if (tvMode && voice.isFree()) {
                     sample.setFocusableInTouchMode(true);
                     sample.requestFocus();
                 }
-                add(list, button("Remove voice", () -> changeVoice(voice, false)));
+                add(list, button("Remove voice", () -> confirmVoiceRemoval(voice)));
             } else {
                 Button download = button("Download voice", () -> changeVoice(voice, true));
                 add(list, download);
+                add(list, button("Play voice sample", () -> requestVoiceSample(voice)));
                 if (tvMode && voice.isFree()) {
                     download.setFocusableInTouchMode(true);
                     download.requestFocus();
@@ -1297,6 +1288,13 @@ public final class MainActivity extends Activity implements Speech.Host {
             Math.max(0.4f, prefs.getFloat("narrationGainV2", DEFAULT_NARRATION_VOLUME)));
     }
 
+    private void confirmVoiceRemoval(VoiceModel voice) {
+        new AlertDialog.Builder(this).setTitle(voice.title)
+            .setMessage(tr("Remove this downloaded voice?"))
+            .setNegativeButton(tr("Cancel"), null)
+            .setPositiveButton(tr("Remove voice"), (dialog, which) -> changeVoice(voice, false)).show();
+    }
+
     private void changeVoice(VoiceModel voice, boolean install) {
         changeVoice(voice, install, false);
     }
@@ -1311,7 +1309,12 @@ public final class MainActivity extends Activity implements Speech.Host {
         files.execute(() -> {
             boolean success = false;
             try {
-                if (install) Models.install(app, voice, allowModelDownload);
+                if (install) Models.install(app, voice, allowModelDownload, (percent, attempt) -> ui.post(() -> {
+                    if (!destroyed && voiceBusy && screen.equals("voices") && modelStatus != null) {
+                        String label = percent == 100 ? tr("Checking voice engine…") : tr("Downloading voice") + " · " + percent + "%";
+                        modelStatus.setText((attempt == 2 ? tr("Retrying download") + " · " : "") + label);
+                    }
+                }));
                 else {
                     File dir = Models.root(app, voice);
                     Models.delete(dir);
@@ -1323,6 +1326,11 @@ public final class MainActivity extends Activity implements Speech.Host {
             ui.post(() -> {
                 voiceBusy = false;
                 if (destroyed) return;
+                if (done && !install && playbackVoice == voice) {
+                    playbackVoice = VoiceModel.GANJI;
+                    prefs.edit().remove("playbackVoice").apply();
+                    speech.select(playbackVoice);
+                }
                 if (screen.equals("voices")) {
                     showVoices();
                     if (done && sampleOnly) playFixedVoiceSample(voice);

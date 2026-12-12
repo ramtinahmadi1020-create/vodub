@@ -137,6 +137,14 @@ final class PersianUi {
             case "Voices": return "صداها";
             case "Download a voice from your profile first.": return "ابتدا یک صدا را از پروفایل دانلود کنید.";
             case "All voices are free in this test build.": return "در این نسخهٔ آزمایشی همهٔ صداها رایگان‌اند.";
+            case "Choose downloaded voice": return "انتخاب صدای دانلودشده";
+            case "Voice test purchases are free. No payment is collected.": return "خرید آزمایشی صدا رایگان است و مبلغی دریافت نمی‌شود.";
+            case "Free test purchase": return "خرید آزمایشی رایگان";
+            case "Selected for narration": return "انتخاب‌شده برای خواندن زیرنویس";
+            case "Remove this downloaded voice?": return "این صدای دانلودشده حذف شود؟";
+            case "Checking voice engine…": return "در حال آزمایش موتور صدا…";
+            case "Downloading voice": return "در حال دانلود صدا";
+            case "Retrying download": return "تلاش دوباره برای دانلود";
             default: return english;
         }
     }

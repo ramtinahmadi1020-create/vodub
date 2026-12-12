@@ -102,7 +102,11 @@ final class Speech {
         if (!Models.ready(context, voice)) throw new IllegalStateException("Voice is not installed");
         if (engine != null && loaded == voice) return;
         freeEngine();
-        File dir = Models.root(context, voice);
+        engine = openEngine(Models.root(context, voice));
+        loaded = voice;
+    }
+
+    private static OfflineTts openEngine(File dir) {
         File model = Models.model(dir);
         if (model == null) throw new IllegalStateException("Persian model is missing");
         OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
@@ -115,8 +119,21 @@ final class Speech {
         OfflineTtsConfig config = new OfflineTtsConfig();
         config.setModel(modelConfig);
         config.setSilenceScale(0.7f);
-        engine = new OfflineTts(null, config);
-        loaded = voice;
+        return new OfflineTts(null, config);
+    }
+
+    static void verifySynthesis(File dir) throws java.io.IOException {
+        OfflineTts probe = null;
+        try {
+            probe = openEngine(dir);
+            GeneratedAudio audio = probe.generate("سلام، این یک آزمون صدا است.", 0, 1.0f);
+            if (probe.sampleRate() > 0 && audio.getSampleRate() == probe.sampleRate()) {
+                for (float sample : audio.getSamples()) if (NarrationGain.toPcm(sample, 1f) != 0) return;
+            }
+            throw new java.io.IOException("Voice did not synthesize audible PCM");
+        } catch (RuntimeException | LinkageError failure) {
+            throw new java.io.IOException("Voice engine could not load the model", failure);
+        } finally { if (probe != null) probe.free(); }
     }
 
     private void start(Request request) {
